@@ -515,6 +515,18 @@ static bool buttons_allowed(const Signals *s, const Packet *p, const char *bridg
         (s->character == 0x072B3FF4 || (uint32_t)s->character == 0xD058819F);
 }
 
+// VISE's pad poll selects a single controller. Share the SDL button state
+// with scripts for one tick at a time, even when another pad is selected.
+static void publish_buttons(const vise_host_api_v1 *api, uint32_t sent)
+{
+    uint32_t buttons = sent & 0x7fffu;
+    if (!buttons || !api->emit_event) return;
+    char json[6];
+    int len = snprintf(json, sizeof json, "%u", (unsigned)buttons);
+    api->emit_event(api->ctx, VIEW("GTA6Wheel.buttons.v1"),
+                    (vise_str_view_t){json, (size_t)len}, 0);
+}
+
 static bool on_foot(const Signals *s)
 {
     return exists(s->ped) && s->inside == 0 && s->entering == 0 && s->playing == 1 &&
@@ -542,6 +554,7 @@ static void VISE_CALL tick(void *user, double dt)
         wheel_pad.failed = true;
         log_line(VISE_LOG_ERROR, "GTA6Wheel: SDL wheel buttons unavailable, axes unaffected");
     }
+    if (allowed && wheel_pad.ready) publish_buttons(host, wheel_pad.sent);
     bool keyboard = !bridge && p.magic == DRIVING_MAGIC && s.focus == 1 &&
         (down('A') || down('D') || down('W') || down('S'));
     const char *blocked = authorize(&o, &p, bridge, keyboard, host_pads);

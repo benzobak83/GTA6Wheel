@@ -485,6 +485,29 @@ static const char *simulated_pads(void)
     return result;
 }
 
+static vise_status_t VISE_CALL button_event(void *ctx, vise_str_view_t name,
+                                           vise_str_view_t json, uint32_t flags)
+{
+    CHECK(!flags && name.len == strlen("GTA6Wheel.buttons.v1"));
+    CHECK(!memcmp(name.data, "GTA6Wheel.buttons.v1", name.len));
+    CHECK(json.len == 5 && !memcmp(json.data, "24583", 5));
+    ++*(int *)ctx;
+    return VISE_OK;
+}
+
+static void button_event_test(void)
+{
+    int calls = 0;
+    vise_host_api_v1 api = {.ctx=&calls, .emit_event=button_event};
+    publish_buttons(&api, 0);
+    publish_buttons(&api, 0x18000);
+    CHECK(!calls);
+    // A+B+X and both horizontal D-pad bits. Axes never enter the mask.
+    publish_buttons(&api, 0x1e007);
+    publish_buttons(&api, 0x6007);
+    CHECK(calls == 2);
+}
+
 static void share_test(void)
 {
     ShareKey key = {0};
@@ -936,6 +959,7 @@ int main(int argc, char **argv)
     diagnostic_timing_test();
     vehicle_class_test();
     drive_test();
+    button_event_test();
     share_test();
     activation_test();
     log_test();
