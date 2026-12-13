@@ -40,6 +40,8 @@ class TrackingTests(unittest.TestCase):
 
     def test_eye_only_glances_and_pitch_signs(self):
         self.start()
+        self.assertEqual(self.settle(points()[1]), (0, 0))
+        self.settings["gazeHorizontal"] = 0
         for idx in (1, 3, 5, 7):
             result = self.settle(points()[idx])
             np.testing.assert_array_equal(np.sign(result), TARGETS[idx])

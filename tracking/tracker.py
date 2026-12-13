@@ -28,6 +28,7 @@ def profile():
     if not path.exists():
         return defaults, None
     data = json.loads(path.read_text(encoding="utf-8"))
+    data.setdefault("gazeHorizontal", defaults["gazeHorizontal"])
     # Reuse the iris calibration only. Old pulse/speed and face offsets
     # are not angles and the original profile belongs to the old launcher.
     settings = defaults if path != PROFILE else {
@@ -118,6 +119,8 @@ class Controller:
         # At a mirror the eyes counter-rotate toward the monitor. Fade the
         # iris contribution so it cannot cancel a deliberate head turn.
         fade = max(0., 1. - np.linalg.norm(head) / 15.) if s["head"] else 1.
+        if s["gazeHorizontal"]:
+            gaze[1] = 0.
         target = turn + gaze * s["eyes"] * fade * [1., .45]
         limits = np.array([s["yaw"], s["pitch"]])
         target = np.clip(target, -limits, limits)

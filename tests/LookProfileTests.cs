@@ -25,7 +25,9 @@ public sealed class LookProfileTests : IDisposable
         var sample = Sample();
         File.WriteAllText(path, sample.ToJsonString());
         var values = LookProfile.Load(path)!;
-        Assert.Equal(6, values.Count);
+        Assert.Equal(7, values.Count);
+        Assert.Equal(1, values["gazeHorizontal"]);
+        values["gazeHorizontal"] = 0;
         Assert.Equal(16, values["eyes"]);
         values["eyes"] = 0;
         values["yaw"] = 140;
@@ -35,6 +37,7 @@ public sealed class LookProfileTests : IDisposable
         Assert.True(JsonNode.DeepEquals(sample["points"], saved["points"]));
         Assert.Equal("untouched", saved["extra"]!.GetValue<string>());
         var reloaded = LookProfile.Load(path)!;
+        Assert.Equal(0, reloaded["gazeHorizontal"]);
         Assert.Equal(0, reloaded["eyes"]);
         Assert.Equal(110, reloaded["yaw"]);
         Assert.Equal(0, reloaded["dead"]);

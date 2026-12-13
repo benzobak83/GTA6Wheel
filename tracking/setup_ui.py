@@ -32,6 +32,11 @@ class Setup:
         options = ttk.Frame(panel)
         options.grid(row=1, column=1, sticky="nw")
         for key, (default, low, high, label) in OPTIONS.items():
+            if key == "gazeHorizontal":
+                self.gaze_horizontal = tk.IntVar(value=self.settings[key])
+                ttk.Checkbutton(options, text=label, variable=self.gaze_horizontal,
+                                command=lambda: self.settings.update(gazeHorizontal=self.gaze_horizontal.get())).pack(anchor="w")
+                continue
             scale = tk.Scale(options, label=label, orient="horizontal", length=212,
                              from_=low, to=high, showvalue=True, highlightthickness=0,
                              command=lambda value, k=key: self.settings.update({k: int(value)}))

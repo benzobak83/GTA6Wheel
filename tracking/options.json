@@ -1,6 +1,7 @@
 {
   "head":   {"label":"Усиление головы, %", "initial":300, "min":0,  "max":600},
   "eyes":   {"label":"Доворот глазами, °", "initial":16,  "min":0,  "max":40},
+  "gazeHorizontal": {"label":"Глаза только по горизонтали", "initial":1, "min":0, "max":1},
   "yaw":    {"label":"По горизонтали, °",  "initial":85,  "min":30, "max":110},
   "pitch":  {"label":"По вертикали, °",    "initial":25,  "min":0,  "max":45},
   "dead":   {"label":"Зона покоя, °",      "initial":2,   "min":0,  "max":8},

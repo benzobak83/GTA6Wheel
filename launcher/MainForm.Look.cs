@@ -14,6 +14,7 @@ internal sealed partial class MainForm
     {
         ColumnCount = 4, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Visible = false
     };
+    private readonly CheckBox gazeHorizontal = new() { AutoSize = true, Text = LookProfile.Options["gazeHorizontal"].Label };
     private readonly Dictionary<string, NumericUpDown> inputs = new();
     private CancellationTokenSource? installingLook;
     private Webcam? camera;
@@ -26,6 +27,7 @@ internal sealed partial class MainForm
         foreach (var button in new[] { setupLook, editLook, defaults, direct, saveLook }) StyleButton(button);
         foreach (var (key, option) in LookProfile.Options)
         {
+            if (key == "gazeHorizontal") continue;
             var input = new NumericUpDown
             {
                 AccessibleName = option.Label, Minimum = option.Min, Maximum = option.Max,
@@ -39,6 +41,12 @@ internal sealed partial class MainForm
             lookFields.Controls.Add(TextLabel(option.Label));
             lookFields.Controls.Add(input);
         }
+        gazeHorizontal.CheckedChanged += (_, _) =>
+        {
+            if (!loading) dirty = saveLook.Enabled = true;
+        };
+        lookFields.Controls.Add(gazeHorizontal);
+        lookFields.SetColumnSpan(gazeHorizontal, 4);
         var actions = Row(saveLook, direct, defaults);
         lookFields.Controls.Add(actions);
         lookFields.SetColumnSpan(actions, 4);
@@ -48,7 +56,8 @@ internal sealed partial class MainForm
         };
         defaults.Click += (_, _) =>
         {
-            foreach (var (key, option) in LookProfile.Options) inputs[key].Value = option.Initial;
+            foreach (var (key, input) in inputs) input.Value = LookProfile.Options[key].Initial;
+            gazeHorizontal.Checked = LookProfile.Options["gazeHorizontal"].Initial != 0;
         };
         direct.Click += (_, _) =>
         {
@@ -95,7 +104,8 @@ internal sealed partial class MainForm
         else if (!dirty)
         {
             loading = true;
-            foreach (var (key, value) in values!) inputs[key].Value = value;
+            foreach (var (key, input) in inputs) input.Value = values![key];
+            gazeHorizontal.Checked = values!["gazeHorizontal"] != 0;
             loading = false;
             saveLook.Enabled = false;
         }
@@ -111,7 +121,9 @@ internal sealed partial class MainForm
         if (!dirty) return true;
         try
         {
-            LookProfile.Save(Webcam.ProfilePath, inputs.ToDictionary(p => p.Key, p => (int)p.Value.Value));
+            var values = inputs.ToDictionary(p => p.Key, p => (int)p.Value.Value);
+            values["gazeHorizontal"] = gazeHorizontal.Checked ? 1 : 0;
+            LookProfile.Save(Webcam.ProfilePath, values);
             dirty = saveLook.Enabled = false;
             cameraStatus.Text = "Параметры сохранены. Калибровка осталась прежней.";
             return true;

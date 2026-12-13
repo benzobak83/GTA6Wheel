@@ -32,6 +32,7 @@ internal static class LookProfile
                 data = new JsonObject { ["points"] = points.DeepClone() };
                 foreach (var (key, option) in Options) data[key] = option.Initial;
             }
+            if (!data.ContainsKey("gazeHorizontal")) data["gazeHorizontal"] = Options["gazeHorizontal"].Initial;
             return Options.Keys.All(k => data[k] is JsonValue n && n.TryGetValue<int>(out _)) ? data : null;
         }
         catch (JsonException) { return null; }
