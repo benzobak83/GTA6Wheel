@@ -552,6 +552,7 @@ public class ForceFeedbackTests
     [Fact]
     public void ManualStopSurvivesPauseAndTerminalCanEnableOutsideTheGame()
     {
+        using var language = new UiCultureScope("ru-RU");
         var rig = new Rig();
         rig.Arm();
         rig.Tick(f9: true);
@@ -699,6 +700,7 @@ public class ForceFeedbackTests
     [Fact]
     public void RoadSteersIntoASustainedSlideOnlyWithFreshGameFramesAndStopsOnF9()
     {
+        using var language = new UiCultureScope("ru-RU");
         var rig = new Rig(2500);
         rig.WaitForAutoStart();
         var m = new VehicleMotion(VehicleMotion.Protocol, 0, 1, 0, 3, 9.539392f, 0, 1);

@@ -21,11 +21,15 @@ public sealed class CalibrationTests : IDisposable
     public void Dispose() => folder.Delete(recursive: true);
 
     [Theory]
-    [InlineData(true, "Драйвер заявляет поддержку FFB.")]
-    [InlineData(false, "Драйвер не заявляет поддержку FFB.")]
-    [InlineData(null, "Данные о поддержке FFB недоступны.")]
-    public void ReportsDeviceAndDriverCapability(bool? supported, string status)
+    [InlineData("ru-RU", true, "Драйвер заявляет поддержку FFB.")]
+    [InlineData("ru-RU", false, "Драйвер не заявляет поддержку FFB.")]
+    [InlineData("ru-RU", null, "Данные о поддержке FFB недоступны.")]
+    [InlineData("en-US", true, "The driver reports FFB support.")]
+    [InlineData("en-US", false, "The driver reports no FFB support.")]
+    [InlineData("en-US", null, "FFB support information is unavailable.")]
+    public void ReportsDeviceAndDriverCapability(string culture, bool? supported, string status)
     {
+        using var language = new UiCultureScope(culture);
         var selected = new DeviceInstance
         {
             ProductName = "T300RS", InstanceGuid = device.InstanceId, ProductGuid = device.ProductId
@@ -120,6 +124,7 @@ public sealed class CalibrationTests : IDisposable
     [Fact]
     public void SelectsOnlyOneAttachedThrustmaster()
     {
+        using var language = new UiCultureScope("ru-RU");
         var other = new DeviceInstance { ProductGuid = Guid.Parse("1234044f-0000-0000-0000-504944564944"), ProductName = "T150" };
         var impostor = new DeviceInstance { ProductGuid = Guid.Empty, ProductName = "T300RS" };
         var base1 = new DeviceInstance { ProductGuid = Guid.Parse("b66e044f-0000-0000-0000-504944564944"), InstanceGuid = Guid.NewGuid() };
@@ -158,6 +163,7 @@ public sealed class CalibrationTests : IDisposable
     [Fact]
     public void CrossPedalMovementIsRejectedOnSaveAndLoadInBothDirections()
     {
+        using var language = new UiCultureScope("ru-RU");
         var store = new ProfileStore(folder.FullName);
         var config = device with { Axes = [new("X", 1, 0, 1000), new("Y", 2, 0, 1000), new("Z", 3, 0, 1000)] };
         var profile = new Profile(Profile.CurrentVersion, config, 720,
@@ -182,6 +188,7 @@ public sealed class CalibrationTests : IDisposable
     [Fact]
     public void InvalidSamplesCannotReplaceProfile()
     {
+        using var language = new UiCultureScope("ru-RU");
         var store = new ProfileStore(folder.FullName);
         var p = Valid;
         store.Save(p, device);
@@ -227,6 +234,7 @@ public sealed class CalibrationTests : IDisposable
     [Fact]
     public void InvalidCaptureExplainsFailureThenRetriesWithoutAskingForAngleAgain()
     {
+        using var language = new UiCultureScope("ru-RU");
         var store = new ProfileStore(folder.FullName);
         var p = Valid;
         var samples = new Queue<int[]>([p.Neutral, p.Left, p.Right, p.Gas, p.Neutral,
