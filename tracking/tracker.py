@@ -112,7 +112,7 @@ class Controller:
         # The dead zone belongs to physical head movement. It must not
         # swallow an intentional glance made with the eyes alone.
         head = np.sign(delta[2:]) * np.maximum(0., abs(delta[2:]) - s["dead"])
-        turn = head * (s["head"] / 100) * [1., .65]
+        turn = head * (s["head"] / 100)
         iris = np.clip(np.nan_to_num(delta[:2]) * self.scale, -1., 1.)
         gaze = np.sign(iris) * np.maximum(0., abs(iris) - [.35, .55]) / [.65, .45]
         # At a mirror the eyes counter-rotate toward the monitor. Fade the

@@ -22,7 +22,8 @@ internal sealed partial class MainForm
     private Control LookPanel()
     {
         var defaults = new Button { Text = "По умолчанию" };
-        foreach (var button in new[] { setupLook, editLook, defaults, saveLook }) StyleButton(button);
+        var direct = new Button { Text = "Голова 1:1" };
+        foreach (var button in new[] { setupLook, editLook, defaults, direct, saveLook }) StyleButton(button);
         foreach (var (key, option) in LookProfile.Options)
         {
             var input = new NumericUpDown
@@ -38,7 +39,7 @@ internal sealed partial class MainForm
             lookFields.Controls.Add(TextLabel(option.Label));
             lookFields.Controls.Add(input);
         }
-        var actions = Row(saveLook, defaults);
+        var actions = Row(saveLook, direct, defaults);
         lookFields.Controls.Add(actions);
         lookFields.SetColumnSpan(actions, 4);
         editLook.Click += (_, _) =>
@@ -48,6 +49,12 @@ internal sealed partial class MainForm
         defaults.Click += (_, _) =>
         {
             foreach (var (key, option) in LookProfile.Options) inputs[key].Value = option.Initial;
+        };
+        direct.Click += (_, _) =>
+        {
+            inputs["head"].Value = 100;
+            inputs["eyes"].Value = 0;
+            inputs["dead"].Value = 0;
         };
         saveLook.Click += (_, _) => SaveLook();
         setupLook.Click += async (_, _) =>

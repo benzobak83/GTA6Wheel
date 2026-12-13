@@ -40,7 +40,7 @@ internal sealed partial class MainForm : Form
 
     public MainForm()
     {
-        Text = $"GTA6Wheel  ·  {typeof(MainForm).Assembly.GetName().Version!.ToString(3)}";
+        Text = $"GTA6Wheel  ·  {typeof(MainForm).Assembly.GetName().Version!.ToString(3)}  ·  Head Look";
         Font = new Font("Segoe UI", 10);
         ForeColor = Ink;
         BackColor = Color.FromArgb(239, 244, 241);

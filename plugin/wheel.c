@@ -11,7 +11,7 @@
 #include "wheel_pad.h"
 
 #define VIEW(s) (vise_str_view_t){s, sizeof(s)-1}
-#define VERSION_STRING "0.10.0"
+#define VERSION_STRING "0.10.0-head-look"
 #ifdef GTA6WHEEL_MOCK
 #define BRIDGE "Local\\GTA6Wheel.Mock.S2.v1"
 #define TELEMETRY "Local\\GTA6Wheel.Mock.S3.v1"
@@ -67,9 +67,12 @@ typedef struct {
     uint32_t active, pid, reserved;
     Motion motion;
     Damage damage;
+    uint32_t pose_magic;
+    int32_t pose_status;
 } Telemetry;
 _Static_assert(offsetof(Telemetry, motion) == 80 && offsetof(Telemetry, damage) == 112 &&
-               sizeof(Telemetry) == 128, "S3T1 + MOT1 + DMG1");
+               offsetof(Telemetry, pose_magic) == 128 && sizeof(Telemetry) == 136, "S3T1 + MOT1 + DMG1 + POS1");
+static int32_t pose_status;
 static HANDLE channel;
 static Telemetry *telemetry;
 static int64_t game;
@@ -102,7 +105,8 @@ static void publish(const Drive *d, int64_t measured, float mps)
     if (d && !d->active && d->eligible_since && d->trip.started && !d->feedback_frame) return;
     bool active = d && (d->active || d->feedback_frame) && isfinite(mps) && mps >= 0;
     Telemetry value = {.magic=0x31543353, .version=1, .game=game, .frequency=frequency,
-        .pid=GetCurrentProcessId(), .active=active};
+        .pid=GetCurrentProcessId(), .active=active, .pose_magic=POSE_MAGIC,
+        .pose_status=d ? pose_status : 0};
     if (active) {
         value.bridge = d->trip.session;
         value.trip = d->trip.started;
@@ -562,7 +566,7 @@ static bool read_angle(uint64_t hash, float *angle)
 static bool pose_enabled(const Packet *p, bool allowed)
 {
     return allowed && p->pad_magic == PAD_MAGIC && p->pose_magic == POSE_MAGIC &&
-        !(p->held & (1u << 5)) && !(p->held >> 17) &&
+        !(p->held & ((1u << 5) | (15u << 11))) && !(p->held >> 17) &&
         abs(p->yaw_cd) <= 11000 && abs(p->pitch_cd) <= 4500;
 }
 
@@ -574,9 +578,12 @@ static bool apply_pose(const Packet *p, float dt)
     // Limit catch-up after manual look, refocus or a lost face. Read the
     // actual angle each frame, so the turn stops at the requested position.
     float step = fminf(.05f, fmaxf(.001f, dt)) * 6.283185307f;
-    float dx = remainderf(-p->yaw_cd * rad - yaw, 6.283185307f);
+    // Crossing from one mirror to the other must pass through forward,
+    // even when both user limits exceed 90 degrees.
+    yaw = remainderf(yaw, 6.283185307f);
+    float dx = -p->yaw_cd * rad - yaw;
     float dy = -p->pitch_cd * rad - pitch;
-    yaw = remainderf(yaw + fminf(step, fmaxf(-step, dx)), 6.283185307f);
+    yaw += fminf(step, fmaxf(-step, dx));
     pitch += fminf(step, fmaxf(-step, dy));
     uint64_t args[3] = {0}; // blend = 0; filtering is in the tracker
     memcpy(&args[0], &yaw, sizeof yaw);
@@ -621,11 +628,11 @@ static void VISE_CALL tick(void *user, double dt)
     if (!pad_look(&p, tracking))
         log_line(VISE_LOG_ERROR, "GTA6Wheel: camera axis unavailable");
     bool pose = pose_enabled(&p, can_look) && !(wheel_pad.sent >> 17);
-    static bool pose_error;
+    if (!pose) pose_status = 0;
     if (pose && new_frame && frame_interval > 0) {
         bool ok = apply_pose(&p, (float)frame_interval / frequency);
-        if (!ok && !pose_error) log_line(VISE_LOG_ERROR, "GTA6Wheel: relative camera unavailable");
-        pose_error = !ok;
+        if (!ok && pose_status != -1) log_line(VISE_LOG_ERROR, "GTA6Wheel: relative camera unavailable");
+        pose_status = ok ? 1 : -1;
     }
     if (share_pressed(&share, &p, fresh && s.pause == 0 && s.playing == 1 &&
                       s.visible == 1 && s.gameplay == 1)) share_camera();

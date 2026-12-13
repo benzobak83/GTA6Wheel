@@ -54,6 +54,8 @@ class TrackingTests(unittest.TestCase):
         self.assertEqual(self.settle(np.array([0, 0, 60., -30.])), (8500, -2500))
         self.settings.update(head=100, eyes=0, dead=0, pitch=0)
         self.assertEqual(self.settle(np.array([.08, 0, -18., 10.])), (-1800, 0))
+        self.settings["pitch"] = 25
+        self.assertEqual(self.settle(np.array([.08, 0, -18., 10.])), (-1800, 1000))
 
     def test_blink_preserves_head_and_missing_face_releases(self):
         self.start()

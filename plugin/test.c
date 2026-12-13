@@ -556,6 +556,8 @@ static void pose_test(void)
     CHECK(!pose_enabled(&p, true));
     p.held = 8u << 17;
     CHECK(!pose_enabled(&p, true));
+    p.held = 1u << 11;
+    CHECK(!pose_enabled(&p, true));
     p.held = 0;
     p.pose_magic = 0;
     CHECK(!pose_enabled(&p, true));
@@ -572,6 +574,9 @@ static void pose_test(void)
     CHECK(fabsf(camera_yaw) < .0001f && fabsf(camera_pitch) < .0001f);
     camera_yaw = NAN;
     CHECK(!apply_pose(&p, .03f) && camera_writes == 171);
+    camera_yaw = 1.90f;
+    p.yaw_cd = 11000;
+    CHECK(apply_pose(&p, 1.f/30) && camera_yaw < 1.90f);
     p.yaw_cd = 11001;
     CHECK(!pose_enabled(&p, true));
     testing_pose = false;

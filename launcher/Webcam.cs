@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.MemoryMappedFiles;
 using System.Text;
 
 namespace GTA6Wheel.Launcher;
@@ -45,6 +46,7 @@ internal sealed class Webcam : IDisposable
 
     private readonly Process process;
     internal readonly LookInput Input = new();
+    private const string Active = "Обзор по положению головы активен";
     private volatile string state = "Подключение GENERAL WEBCAM…";
     private long received;
 
@@ -80,7 +82,7 @@ internal sealed class Webcam : IDisposable
             bool good = Input.Accept(args.Data);
             if (args.Data == null) return;
             Interlocked.Exchange(ref received, Stopwatch.GetTimestamp());
-            state = good ? "Обзор по положению головы активен" : args.Data == "centering"
+            state = good ? Active : args.Data == "centering"
                 ? "Смотрите прямо, определяю центр…" : args.Data.StartsWith("error ")
                 ? args.Data[6..] : "Лицо не видно";
         };
@@ -96,7 +98,25 @@ internal sealed class Webcam : IDisposable
             catch (IOException) { return "Нет связи с камерой"; }
         }
         long stamp = Interlocked.Read(ref received);
-        return stamp > 0 && Stopwatch.GetElapsedTime(stamp).TotalSeconds > .5 ? "Нет кадров" : state;
+        if (stamp > 0 && Stopwatch.GetElapsedTime(stamp).TotalSeconds > .5) return "Нет кадров";
+        if (state != Active) return state;
+        try
+        {
+            using var map = MemoryMappedFile.OpenExisting(DriveTelemetry.Name, MemoryMappedFileRights.Read);
+            using var view = map.CreateViewAccessor(0, 0, MemoryMappedFileAccess.Read);
+            if (view.Capacity < 136 || view.ReadUInt32(128) != LookInput.Magic)
+                return "В игре старый плагин. Установите GTA6Wheel.asi из сборки Head Look.";
+            return view.ReadInt32(132) switch
+            {
+                1 => Active,
+                -1 => "Игра не приняла угол камеры. Проверьте vise.log.",
+                _ => "Лицо видно. Обзор включается за рулём в активном окне игры."
+            };
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return "Лицо видно. Ожидаю подключения плагина Vodka.";
+        }
     }
 
     public void Dispose()
