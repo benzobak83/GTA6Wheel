@@ -1,4 +1,4 @@
-﻿# GTA6Wheel
+﻿# GTA6Wheel — Steering Wheel & Force Feedback for GTA VI
 
 [Русский](README.ru.md)
 
