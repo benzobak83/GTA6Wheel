@@ -544,7 +544,7 @@ static void activation_test(void)
     Signals foot = o.s;
     foot.inside = 0;
     CHECK(on_foot(&foot));
-    CHECK(look_allowed(&(Observation){.s=foot}, true));
+    CHECK(!look_allowed(&(Observation){.s=foot}, true));
     CHECK(!look_allowed(&(Observation){.s=foot}, false));
     foot.entering = 1;
     CHECK(!on_foot(&foot));
@@ -773,14 +773,19 @@ int main(int argc, char **argv)
             p.gas = 0;
             CHECK(pad_walk(&p, ped, true) && wheel_pad.walk_ready);
             p.gas = .51f;
+            // Exiting the driver's seat releases tracked look even if the
+            // camera keeps publishing and walking is already enabled.
             CHECK(pad_look(&p, true));
-            CHECK(pad_walk(&p, ped, true));
             update();
             CHECK(axis(pad,2) == -16384 && axis(pad,3) == 16384);
-            CHECK(!axis(pad,0) && abs(axis(pad,1) + 16384) <= 1 && !axis(pad,5));
-            CHECK(pad_look(&p, false));
+            Observation foot = {.valid_frame=true, .s={.ped=ped, .focus=1, .playing=1,
+                .visible=1, .gameplay=1, .character=0x072B3FF4}};
+            CHECK(on_foot(&foot.s));
+            CHECK(pad_look(&p, look_allowed(&foot, true)));
+            CHECK(pad_walk(&p, ped, true));
             update();
-            CHECK(!axis(pad,2) && !axis(pad,3) && abs(axis(pad,1) + 16384) <= 1);
+            CHECK(!axis(pad,2) && !axis(pad,3));
+            CHECK(!axis(pad,0) && abs(axis(pad,1) + 16384) <= 1 && !axis(pad,5));
             p.steering = .33334f; // inverted S2 steering: physically left
             p.gas = 1;
             CHECK(pad_walk(&p, ped, true));

@@ -525,7 +525,7 @@ static bool on_foot(const Signals *s)
 // independent of pedal arming and WASD, just like manual PS + POV.
 static bool look_allowed(const Observation *o, bool fresh)
 {
-    return fresh && (on_foot(&o->s) || gate(o) == NULL);
+    return fresh && gate(o) == NULL;
 }
 
 static void VISE_CALL tick(void *user, double dt)
