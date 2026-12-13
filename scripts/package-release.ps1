@@ -33,7 +33,12 @@ try {
     }
     Set-Content -LiteralPath "$bundle\README.md" -Value $readme[0].TrimEnd() -Encoding UTF8
 
-    $runtimeConfig = Get-Content -LiteralPath "$publish\GTA6Wheel.runtimeconfig.json" -Raw | ConvertFrom-Json
+    # Single-file publishing can omit the referenced console application's
+    # runtimeconfig. Read the launcher's own build output before bundling.
+    $runtimePath = dotnet msbuild $project -nologo -p:Configuration=Release -p:RuntimeIdentifier=win-x64 `
+        -p:SelfContained=true -p:PublishSingleFile=true -getProperty:ProjectRuntimeConfigFilePath
+    if ($LASTEXITCODE -or !$runtimePath) { throw 'Could not locate the launcher runtime configuration' }
+    $runtimeConfig = Get-Content -LiteralPath $runtimePath -Raw | ConvertFrom-Json
     $runtimeVersion = ($runtimeConfig.runtimeOptions.includedFrameworks |
         Where-Object name -eq 'Microsoft.NETCore.App').version
     if (!$runtimeVersion) { throw 'Could not determine the bundled .NET version' }
