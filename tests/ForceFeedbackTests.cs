@@ -165,8 +165,9 @@ public class ForceFeedbackTests
         public DriveTelemetry Data = new(2, DriveTelemetry.Protocol, 1, 500, 60, 900, 1000, 1000,
             1, 55, 10, 1, 77);
         public int Opens;
-        public Rig(int limit = 1000, bool useRoad = false, bool startEnabled = true) =>
-            Feedback = new(() => { Opens++; Motor.Disposed = false; return Motor; }, limit, Log, 1000, useRoad, startEnabled);
+        public Rig(int limit = 1000, bool useRoad = false, bool startEnabled = true, FeedbackControls? controls = null) =>
+            Feedback = new(() => { Opens++; Motor.Disposed = false; return Motor; }, limit, Log, 1000,
+                useRoad, startEnabled, terminal: controls == null, controls: controls);
 
         public void Tick(bool f9 = false, double x = 0, double gas = 0,
             double brake = 0, int elapsed = 5, bool frozen = false, long? stamp = null, uint foreground = 77,
@@ -193,6 +194,37 @@ public class ForceFeedbackTests
             Tick(x: .1);
             Assert.True(Motor.Output < 0);
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WindowChangesRoadSettingsAndRequiresExplicitRestartAfterF9(bool useRoad)
+    {
+        var controls = new FeedbackControls();
+        var rig = new Rig(useRoad: useRoad, controls: controls);
+        using var feedback = rig.Feedback;
+        Assert.True(controls.Available);
+        Assert.True(controls.Requested);
+        feedback.ApplyControls();
+        rig.Arm();
+        controls.Settings = new RoadSettings { Main = 0, Damping = 0 };
+        feedback.ApplyControls();
+        rig.Tick(x: .1);
+        Assert.Equal(useRoad, rig.Motor.Output == 0);
+        rig.Tick(f9: true);
+        Assert.False(controls.Requested);
+        feedback.ApplyControls();
+        rig.WaitForAutoStart();
+        Assert.False(feedback.Enabled);
+        controls.Request(true);
+        feedback.ApplyControls();
+        rig.WaitForAutoStart();
+        Assert.True(feedback.Enabled);
+        controls.Request(false);
+        feedback.ApplyControls();
+        Assert.False(feedback.Enabled);
+        Assert.True(rig.Motor.Disposed);
     }
 
     [Theory]

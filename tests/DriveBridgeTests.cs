@@ -42,6 +42,32 @@ public class DriveBridgeTests
     private readonly string name = $@"Local\GTA6Wheel.Test.{Guid.NewGuid():N}";
 
     [Fact]
+    public void CameraExpiresWithoutInterruptingWheelAndPovWins()
+    {
+        var look = new LookInput();
+        using var driver = new DriveBridge(Kit(), name, drive: true, buttons: () => 0, look: look);
+        using var reader = MemoryMappedFile.OpenExisting(name, MemoryMappedFileRights.Read);
+        using var view = reader.CreateViewAccessor(0, DriveBridge.Size, MemoryMappedFileAccess.Read);
+        long time = Stopwatch.GetTimestamp();
+        Assert.True(look.Accept($"{time} -16384 16384"));
+        driver.Publish(() => [500, 0, 1000]);
+        Assert.Equal(LookInput.Magic, view.ReadUInt32(64));
+        Assert.Equal(0x4000c000u, view.ReadUInt32(76));
+        Assert.Equal(0u, look.Read(time - 1, 0));
+        Assert.Equal(0u, look.Read(time + Stopwatch.Frequency / 5, 0));
+        Assert.Equal(0u, look.Read(time, 32 | (1u << 17)));
+        look.Read(time + Stopwatch.Frequency, 32);
+        Assert.False(look.TakeRecenter());
+        look.Read(time, 0);
+        look.Read(time, 32);
+        look.Read(time + Stopwatch.Frequency, 32);
+        Assert.True(look.TakeRecenter());
+        Assert.False(look.TakeRecenter());
+        Assert.False(look.Accept($"{time} 65536 0"));
+        Assert.Equal(0u, look.Read(time, 0));
+    }
+
+    [Fact]
     public void OnePublisherAndNoReuseAfterFailure()
     {
         using var bridge = new DriveBridge(Kit(), name);

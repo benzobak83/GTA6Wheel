@@ -24,7 +24,7 @@ typedef struct {
     uint64_t session;
     bool ready, failed, host_open;
     float gas, brake;
-    int16_t lt, rt, walk_x, walk_y;
+    int16_t lt, rt, walk_x, walk_y, look_x, look_y;
     Entity walker;
     bool walk_ready;
 } WheelPad;
@@ -76,12 +76,31 @@ static bool pad_write(uint32_t bits)
     }
     if (!pad_triggers(bits, w->gas, w->brake)) return false;
     if (delta >> 17) {
+        w->look_x = w->look_y = 0;
         uint32_t pov = bits >> 17;
         int x = !!(pov & 8) - !!(pov & 4), y = !!(pov & 2) - !!(pov & 1);
         int scale = x && y ? 23170 : INT16_MAX;
         if (!w->axis(w->stick, 2, x * scale) || !w->axis(w->stick, 3, y * scale)) return false;
     }
     w->sent = bits;
+    return true;
+}
+
+// Manual POV owns the stick until pad_write releases it. Always neutralise
+// tracking on exit, stale samples, pause or a change of publisher.
+static bool pad_look(const Packet *p, bool active)
+{
+    WheelPad *w = &wheel_pad;
+    if (!w->stick || w->sent >> 17) return true;
+    uint32_t axes = active && w->ready && p->pad_magic == LOOK_MAGIC ? p->reserved : 0;
+    int16_t x = (int16_t)axes, y = (int16_t)(axes >> 16);
+    if ((x != w->look_x && !w->axis(w->stick, 2, x)) ||
+        (y != w->look_y && !w->axis(w->stick, 3, y))) {
+        pad_close();
+        return false;
+    }
+    w->look_x = x;
+    w->look_y = y;
     return true;
 }
 

@@ -1,0 +1,7 @@
+mediapipe==0.10.21
+opencv-contrib-python==4.11.0.86
+cv2-enumerate-cameras==1.4.0
+numpy==1.26.4
+pillow==11.3.0
+jax==0.7.1
+jaxlib==0.7.1

@@ -9,10 +9,19 @@ internal sealed class MainForm : Form
     private static readonly Color Accent = Color.FromArgb(12, 103, 80);
     private readonly Button start = new() { Text = "Запустить управление" };
     private readonly Button stop = new() { Text = "Остановить", Enabled = false };
+    private readonly Button toggleForce = new() { Text = "Выключить FFB", Visible = false };
+    private readonly Label forceHint = TextLabel("F9 отключает активное усилие в игре.");
+    private readonly RoadSettings roadSettings = new();
+    private FeedbackControls? feedback;
+    private bool enableOnClick;
     private readonly Button calibrate = new() { Text = "Калибровать" };
     private readonly Button check = new() { Text = "Проверить руль" };
     private readonly Button install = new() { Text = "Установить плагин…" };
     private readonly Button remove = new() { Text = "Удалить плагин…" };
+    private readonly Button setupLook = new() { Text = "Настроить взгляд…" };
+    private readonly CheckBox useLook = new() { Text = "Включать при заезде", AutoSize = true, Margin = new Padding(12, 10, 0, 0) };
+    private readonly Label cameraStatus = new() { AutoSize = true, MaximumSize = new Size(550, 0) };
+    private Webcam? camera;
     private readonly Label profile = new() { AutoSize = true };
     private readonly Label status = new() { AutoSize = true, MaximumSize = new Size(570, 0) };
     private readonly ComboBox mode = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 195 };
@@ -28,13 +37,13 @@ internal sealed class MainForm : Form
 
     public MainForm()
     {
-        Text = "GTA6Wheel";
+        Text = $"GTA6Wheel  ·  {typeof(MainForm).Assembly.GetName().Version!.ToString(3)}";
         Font = new Font("Segoe UI", 10);
         ForeColor = Ink;
         BackColor = Color.FromArgb(239, 244, 241);
         AutoScaleMode = AutoScaleMode.Font;
         MinimumSize = new Size(600, 540);
-        ClientSize = new Size(640, 535);
+        ClientSize = new Size(660, Webcam.Available ? 760 : 645);
         StartPosition = FormStartPosition.CenterScreen;
 
         var content = new TableLayoutPanel
@@ -43,12 +52,19 @@ internal sealed class MainForm : Form
         };
         content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         content.Controls.Add(Section("Руль и педали", profile, Row(check, calibrate)));
-#if PUBLIC_RELEASE
-        content.Controls.Add(Section("Заезд", TextLabel("Управление без силовой обратной связи."), Row(start, stop), status));
-#else
+        if (Webcam.Available)
+        {
+            StyleButton(setupLook);
+            content.Controls.Add(Section("Обзор  ·  GENERAL WEBCAM", Row(setupLook, useLook), cameraStatus));
+            setupLook.Click += async (_, _) => await RunOperation(async () =>
+            {
+                cameraStatus.Text = "Открываю окно калибровки…";
+                await Webcam.Setup();
+            });
+        }
+        var effects = RoadPanel();
         content.Controls.Add(Section("Заезд", Row(TextLabel("Режим"), mode, TextLabel("Сила, %"), strength),
-            Row(start, stop), status));
-#endif
+            effects, forceHint, Row(start, stop, toggleForce), status));
         content.Controls.Add(Section("Плагин Vodka",
             TextLabel("Для установки или удаления закройте игру и выберите папку Vodka."),
             Row(install, remove)));
@@ -70,10 +86,23 @@ internal sealed class MainForm : Form
         mode.AccessibleName = "Режим заезда";
         strength.AccessibleName = "Сила FFB в процентах";
         mode.Items.AddRange(["Без усилия", "FFB Classic", "FFB Road"]);
+        mode.SelectedIndexChanged += (_, _) =>
+        {
+            strength.Enabled = mode.SelectedIndex > 0;
+            effects.Visible = mode.SelectedIndex == 2;
+            forceHint.Visible = mode.SelectedIndex > 0;
+        };
         mode.SelectedIndex = 0;
-        mode.SelectedIndexChanged += (_, _) => strength.Enabled = mode.SelectedIndex > 0;
+        toggleForce.Click += (_, _) =>
+        {
+            if (feedback is { Available: true } controls)
+            {
+                controls.Request(enableOnClick);
+                toggleForce.Enabled = false;
+            }
+        };
         StyleButton(start, primary: true);
-        foreach (var button in new[] { check, calibrate, stop, install, remove }) StyleButton(button);
+        foreach (var button in new[] { check, calibrate, stop, toggleForce, install, remove }) StyleButton(button);
         check.Click += async (_, _) => await RunOperation(CheckWheel);
         calibrate.Click += async (_, _) => await RunOperation(Calibrate);
         start.Click += async (_, _) => await RunOperation(Drive);
@@ -84,6 +113,11 @@ internal sealed class MainForm : Form
         {
             var reading = Interlocked.Exchange(ref latestReading, null);
             if (reading is not null) status.Text = reading;
+            toggleForce.Visible = feedback is { Available: true };
+            toggleForce.Enabled = driving is { IsCancellationRequested: false };
+            enableOnClick = feedback is { Requested: false };
+            toggleForce.Text = enableOnClick ? "Включить FFB" : "Выключить FFB";
+            if (camera != null) cameraStatus.Text = camera.Poll();
         };
         RefreshProfile();
         status.Text = File.Exists(ProfilePath)
@@ -96,6 +130,37 @@ internal sealed class MainForm : Form
     private static string PluginBinary => Path.Combine(AppContext.BaseDirectory, "plugin", "bin", "GTA6Wheel.asi");
 
     private static Label TextLabel(string text) => new() { Text = text, AutoSize = true, Margin = new Padding(3, 5, 6, 3) };
+
+    private TableLayoutPanel RoadPanel()
+    {
+        var panel = new TableLayoutPanel
+        {
+            ColumnCount = 3, RowCount = 2, Margin = Padding.Empty,
+            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink
+        };
+        panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        void AddEffect(char key, string name, Func<int> level)
+        {
+            var button = new Button { Text = $"{name} {level()}%", AccessibleName = name };
+            StyleButton(button);
+            button.Dock = DockStyle.Fill;
+            button.Click += (_, _) =>
+            {
+                roadSettings.Change(key);
+                button.Text = $"{name} {level()}%";
+                if (feedback != null) feedback.Settings = roadSettings.Copy();
+            };
+            panel.Controls.Add(button);
+        }
+        AddEffect('M', "Возврат", () => roadSettings.Main);
+        AddEffect('D', "Сопротивление", () => roadSettings.Damping);
+        AddEffect('B', "Слабые силы", () => roadSettings.Boost);
+        AddEffect('S', "Занос", () => roadSettings.Slide);
+        AddEffect('V', "Вибрации", () => roadSettings.Vibration);
+        AddEffect('I', "Удары", () => roadSettings.Impact);
+        return panel;
+    }
 
     private static TableLayoutPanel Section(string title, params Control[] children)
     {
@@ -132,6 +197,10 @@ internal sealed class MainForm : Form
 
     private void RefreshProfile()
     {
+        useLook.Enabled = Webcam.Calibrated;
+        if (!useLook.Enabled) useLook.Checked = false;
+        cameraStatus.Text = useLook.Enabled ? "Профиль готов. Удерживайте PS 0,75 с для сброса центра взгляда."
+            : "Для включения пройдите калибровку по 9 точкам.";
         profile.Text = File.Exists(ProfilePath) ? "На диске есть профиль калибровки." : "Профиль калибровки ещё не создан.";
     }
 
@@ -140,6 +209,8 @@ internal sealed class MainForm : Form
         busy = value;
         start.Enabled = check.Enabled = calibrate.Enabled = install.Enabled = remove.Enabled = mode.Enabled = !value;
         strength.Enabled = !value && mode.SelectedIndex > 0;
+        setupLook.Enabled = !value;
+        useLook.Enabled = !value && Webcam.Calibrated;
     }
 
     private async Task RunOperation(Func<Task> action)
@@ -219,10 +290,9 @@ internal sealed class MainForm : Form
             if (!File.Exists(ProfilePath)) return;
         }
 
-#if !PUBLIC_RELEASE
         int selectedMode = mode.SelectedIndex;
         int limit = (int)strength.Value * 100;
-#endif
+        feedback = selectedMode == 0 ? null : new FeedbackControls { Settings = roadSettings.Copy() };
         nint window = Handle;
         using var cancel = new CancellationTokenSource();
         driving = cancel;
@@ -231,6 +301,7 @@ internal sealed class MainForm : Form
         updates.Start();
         try
         {
+            if (useLook.Checked) camera = new Webcam();
             await Task.Run(() =>
             {
                 using var wheel = new DirectInputWheel(TextWriter.Null, window);
@@ -240,23 +311,23 @@ internal sealed class MainForm : Form
                 try { calibration = new ProfileStore(directory).Load(wheel.Configuration); }
                 catch (InvalidDataException ex) { throw new InvalidDataException("Проверьте подключение и повторите калибровку. " + ex.Message, ex); }
                 if (cancel.IsCancellationRequested) return;
-                using var bridge = new DriveBridge(calibration, drive: true, buttons: () => wheel.Buttons);
+                using var bridge = new DriveBridge(calibration, drive: true, buttons: () => wheel.Buttons, look: camera?.Input);
                 var read = wheel.StartPolling();
                 void Report(string message) => Interlocked.Exchange(ref latestReading, message);
                 Report("Передатчик запущен. Войдите в сюжет и отпустите педали в машине.");
-#if PUBLIC_RELEASE
-                bridge.Run(read, null, cancel.Token.WaitHandle, Report);
-#else
                 if (selectedMode == 0) bridge.Run(read, null, cancel.Token.WaitHandle, Report);
                 else Program.RunFeedback(bridge, wheel, calibration.Profile, read, limit, directory,
-                    road: selectedMode == 2, stop: cancel.Token.WaitHandle, report: Report);
-#endif
+                    road: selectedMode == 2, stop: cancel.Token.WaitHandle, report: Report, controls: feedback);
             });
             status.Text = "Управление остановлено.";
         }
         finally
         {
             updates.Stop();
+            feedback = null;
+            toggleForce.Visible = false;
+            camera?.Dispose();
+            camera = null;
             latestReading = null;
             driving = null;
             stop.Enabled = false;

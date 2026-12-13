@@ -526,6 +526,12 @@ static void activation_test(void)
     f.sample.magic = DRIVING_MAGIC;
     f.sample.pad_magic = PAD_MAGIC;
     CHECK(buttons_allowed(&o.s, &f.sample, NULL));
+    f.sample.reserved = 0xc0004000;
+    CHECK(!buttons_allowed(&o.s, &f.sample, NULL));
+    f.sample.pad_magic = LOOK_MAGIC;
+    CHECK(buttons_allowed(&o.s, &f.sample, NULL));
+    f.sample.reserved = 0;
+    f.sample.pad_magic = PAD_MAGIC;
     CHECK(!buttons_allowed(&o.s, &f.sample, "stale-wheel"));
     Signals unsafe = o.s;
     unsafe.focus = 0;
@@ -718,8 +724,18 @@ int main(int argc, char **argv)
                 CHECK(axis(pad,4) == (i == 15 ? INT16_MAX : 0));
                 CHECK(axis(pad,5) == (i == 16 ? INT16_MAX : 0));
             }
+            p.pad_magic = LOOK_MAGIC;
+            p.reserved = 0x4000c000;
+            CHECK(pad_look(&p, true));
+            update();
+            CHECK(axis(pad,2) == -16384 && axis(pad,3) == 16384);
+            CHECK(pad_look(&p, false));
+            update();
+            CHECK(!axis(pad,2) && !axis(pad,3));
+            CHECK(pad_look(&p, true));
             p.held = 9u << 17;
             CHECK(pad_update(&p, true));
+            CHECK(pad_look(&p, true));
             update();
             CHECK(axis(pad,2) > 22000 && axis(pad,3) < -22000);
             CHECK(pad_update(&p, false));

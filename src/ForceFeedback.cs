@@ -34,6 +34,19 @@ internal struct ForceMixer
     }
 }
 
+// Only the wheel thread acquires the device. F9 and driver failures stay latched
+// until a new explicit request from the window.
+internal sealed class FeedbackControls
+{
+    private int pending;
+    internal volatile bool Requested;
+    internal volatile bool Available;
+    internal volatile RoadSettings Settings = new();
+
+    internal void Request(bool enabled) => Interlocked.Exchange(ref pending, enabled ? 1 : -1);
+    internal int TakeRequest() => Interlocked.Exchange(ref pending, 0);
+}
+
 internal sealed class ForceFeedback : IDisposable
 {
     internal const int Ceiling = ForceDevice.Ceiling;
@@ -50,22 +63,25 @@ internal sealed class ForceFeedback : IDisposable
     private ForceMixer mixer;
     private double angle;
     private readonly bool terminal;
+    private readonly FeedbackControls? controls;
     private string Off => terminal ? "FFB ВЫКЛ · 1 в терминале — включить." : "FFB выключен.";
     internal bool Requested => device != null;
     internal bool Enabled { get; private set; }
     internal string Status { get; private set; }
 
     internal ForceFeedback(Func<IForceDevice> open, int limit, TextWriter log, long frequency,
-        bool useRoad = false, bool startEnabled = true, bool terminal = true)
+        bool useRoad = false, bool startEnabled = true, bool terminal = true, FeedbackControls? controls = null)
     {
         this.open = open;
         this.limit = Math.Clamp(limit, 0, Ceiling);
         this.log = log;
         this.frequency = frequency;
         this.terminal = terminal;
+        this.controls = controls;
         Status = Off;
         if (useRoad) road = new RoadFeedback(frequency);
         if (startEnabled) SetRequested(true);
+        if (controls != null) controls.Available = true;
     }
 
     internal void SetRequested(bool on)
@@ -80,6 +96,7 @@ internal sealed class ForceFeedback : IDisposable
         try
         {
             device = open();
+            if (controls != null) controls.Requested = true;
             if (device is ForceDevice driver) Console.WriteLine(driver.DriverStatus());
             Status = "FFB ВКЛ · ожидание поездки.";
         }
@@ -117,6 +134,7 @@ internal sealed class ForceFeedback : IDisposable
 
     internal void Poll(Reading reading, long stamp, long session, uint profile)
     {
+        ApplyControls();
         // Only the terminal consumes these keys. In-game digits remain game controls.
         if (terminal && Console.KeyAvailable) TerminalKey(Console.ReadKey(intercept: true).KeyChar);
         if (device == null) return;
@@ -124,6 +142,14 @@ internal sealed class ForceFeedback : IDisposable
         uint foreground = GetWindowThreadProcessId(GetForegroundWindow(), out var pid) == 0 ? 0 : pid;
         bool disable = GetAsyncKeyState(0x78) < 0;
         Update(data, reading, stamp, session, profile, foreground, disable, motion: motion, damage: damage);
+    }
+
+    internal void ApplyControls()
+    {
+        if (controls == null) return;
+        if (road != null) road.Settings = controls.Settings;
+        int request = controls.TakeRequest();
+        if (request != 0) SetRequested(request > 0);
     }
 
     internal void Update(DriveTelemetry data, Reading wheel, long stamp, long session, uint profile,
@@ -246,6 +272,11 @@ internal sealed class ForceFeedback : IDisposable
 
     private void Release()
     {
+        if (controls != null)
+        {
+            controls.TakeRequest();
+            controls.Requested = false;
+        }
         var owned = device;
         device = null;
         try { owned?.Dispose(); }
@@ -258,6 +289,7 @@ internal sealed class ForceFeedback : IDisposable
 
     public void Dispose()
     {
+        if (controls != null) controls.Available = false;
         Reset("FFB выключен.");
         Release();
     }

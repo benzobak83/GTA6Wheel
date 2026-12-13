@@ -10,6 +10,8 @@ dotnet test tests -c Release
 
 `plugin/test.ps1` собирает ASI, запускает имитатор VISE и проверяет обмен с .NET. Руль, игру и Vodka можно оставить отключёнными. Для проверки реального руля и игры используйте [протоколы приёмки](docs/manual.ru.md).
 
+Для тестов обзора установите зависимости через `Start-EyeTrack.cmd` и запустите `.\.tracking\Scripts\python.exe -m unittest discover -s tracking`. Тесты используют имитацию камеры.
+
 ## Архив для релиза
 
 ```powershell

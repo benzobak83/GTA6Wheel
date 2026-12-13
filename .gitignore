@@ -4,9 +4,10 @@ TestResults/
 .vs/
 *.user
 artifacts/
+.tracking/
+__pycache__/
 _bmad/
 _bmad-output/
-.tracking/
 *.pdb
 *.log
 *.zip

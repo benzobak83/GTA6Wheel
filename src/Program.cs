@@ -128,10 +128,11 @@ internal static class Program
 
     internal static void RunFeedback(DriveBridge bridge, DirectInputWheel wheel, Profile profile,
         Func<int[]> read, int limit, string directory, bool road, WaitHandle? stop = null,
-        Action<string>? report = null)
+        Action<string>? report = null, FeedbackControls? controls = null)
     {
         StreamWriter? log = null;
         ForceFeedback? feedback = null;
+        string? feedbackError = null;
         try
         {
             string prefix = road ? "force-road" : "force";
@@ -152,18 +153,18 @@ internal static class Program
             }
             Console.WriteLine($"Журнал {path}");
             feedback = new ForceFeedback(() => wheel.OpenForce(profile), selected, log,
-                Stopwatch.Frequency, road, startEnabled: limit > 0, terminal: stop is null);
+                Stopwatch.Frequency, road, startEnabled: limit > 0, terminal: stop is null, controls: controls);
         }
         catch (Exception ex) when (ex is SharpGenException or IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            string message = $"FFB недоступен. Только ввод при исправных осях. {ex.Message}";
-            (report ?? Console.Error.WriteLine)(message);
+            feedbackError = $"FFB недоступен. Только ввод при исправных осях. {ex.Message}";
+            (report ?? Console.Error.WriteLine)(feedbackError);
         }
         using (log)
         using (feedback)
         {
             if (stop is null) bridge.Run(read, feedback);
-            else bridge.Run(read, feedback, stop, report!);
+            else bridge.Run(read, feedback, stop, report!, feedbackError: feedbackError);
         }
     }
 

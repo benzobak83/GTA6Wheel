@@ -6,7 +6,7 @@ internal sealed class RoadFeedback(long frequency)
 {
     internal ChassisMotion Chassis { get; } = new();
     internal RoadEffects Effects { get; } = new(frequency);
-    internal RoadSettings Settings { get; } = new();
+    internal RoadSettings Settings { get; set; } = new();
     private long stamp;
     private double speed, acceleration;
 

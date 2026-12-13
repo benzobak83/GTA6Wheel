@@ -7,11 +7,8 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Version>0.8.0</Version>
+    <Version>0.9.0</Version>
     <Product>GTA6Wheel</Product>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(PublicRelease)' == 'true'">
-    <DefineConstants>$(DefineConstants);PUBLIC_RELEASE</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../src/GTA6Wheel.csproj" />

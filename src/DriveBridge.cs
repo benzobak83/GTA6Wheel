@@ -12,6 +12,7 @@ internal sealed class DriveBridge : IDisposable
     internal const string Name = @"Local\GTA6Wheel.S2.v1";
     internal const int Size = 80;
     private readonly Func<uint>? buttons;
+    private readonly LookInput? look;
     private uint held, presses;
     internal const int DiagnosticMagic = 0x31573253, DrivingMagic = 0x31443253;
     private readonly MemoryMappedFile mapping;
@@ -21,11 +22,13 @@ internal sealed class DriveBridge : IDisposable
     private long sequence, last;
     private long session = BitConverter.ToInt64(Guid.NewGuid().ToByteArray());
 
-    public DriveBridge(Calibration calibration, string name = Name, bool drive = false, Func<uint>? buttons = null)
+    public DriveBridge(Calibration calibration, string name = Name, bool drive = false, Func<uint>? buttons = null,
+        LookInput? look = null)
     {
         this.calibration = calibration;
         this.drive = drive;
         this.buttons = drive ? buttons : null;
+        this.look = this.buttons is null ? null : look;
         try
         {
             // CreateNew is the single-publisher lock for this Windows session.
@@ -45,7 +48,7 @@ internal sealed class DriveBridge : IDisposable
             view.Write(52, profile.Degrees);
             view.Write(56, profile.Device.PedalInstanceId.HasValue ? 1 : 0);
             view.Write(60, BitConverter.ToUInt32(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(profile))));
-            if (this.buttons != null) view.Write(64, WheelButtons.Magic);
+            if (this.buttons != null) view.Write(64, this.look is null ? WheelButtons.Magic : LookInput.Magic);
         }
         catch
         {
@@ -85,6 +88,7 @@ internal sealed class DriveBridge : IDisposable
             view.Write(48, (float)value.Brake);
             view.Write(68, held);
             view.Write(72, presses);
+            if (look != null) view.Write(76, look.Read(now, keys));
             Thread.MemoryBarrier();
             view.Write(0, ++sequence);
             return value;
@@ -104,7 +108,7 @@ internal sealed class DriveBridge : IDisposable
             : "Диагностика. Управление автомобилем отключено.");
         if (buttons != null)
         {
-            Console.WriteLine("GTA6Wheel 0.8.0 · Газ → R2, тормоз → L2. Share → F7, PS + крестовина — камера.");
+            Console.WriteLine("GTA6Wheel 0.9.0 · Газ → R2, тормоз → L2. Share → F7, PS + крестовина — камера.");
             Console.WriteLine("Пешком · газ — вперёд, тормоз — назад, руль — направление. После выхода из машины отпустите педали.");
         }
         uint profile = view.ReadUInt32(60);
@@ -123,7 +127,7 @@ internal sealed class DriveBridge : IDisposable
     }
 
     public void Run(Func<int[]> read, ForceFeedback? feedback, WaitHandle stop, Action<string> report,
-        bool terminal = false)
+        bool terminal = false, string? feedbackError = null)
     {
         uint profile = view.ReadUInt32(60);
         var thread = Thread.CurrentThread;
@@ -154,7 +158,8 @@ internal sealed class DriveBridge : IDisposable
                     // Release it and retry once in ordinary input mode.
                     feedback.Dispose();
                     feedback = null;
-                    report($"FFB отключён. Повтор обычного чтения. {ex.Message}");
+                    feedbackError = $"FFB отключён. Повтор обычного чтения. {ex.Message}";
+                    report(feedbackError);
                 }
                 long now = Stopwatch.GetTimestamp();
                 worst = Math.Max(worst, now - previous);
@@ -165,7 +170,10 @@ internal sealed class DriveBridge : IDisposable
                     string axes = value is not Reading v ? "Ожидание свежего замера" : terminal
                         ? $"Руль {v.Steering:F3}  Газ {v.Gas:F3}  Тормоз {v.Brake:F3}"
                         : $"Руль {v.Steering * 100:+0;-0;0}%   Газ {v.Gas:P0}   Тормоз {v.Brake:P0}";
-                    report($"{samples / elapsed:F1} Гц, макс. интервал {1000.0 * worst / Stopwatch.Frequency:F1} мс, пропусков {dropped}. {axes} {feedback?.Status}");
+                    if (terminal)
+                        report($"{samples / elapsed:F1} Гц, макс. интервал {1000.0 * worst / Stopwatch.Frequency:F1} мс, пропусков {dropped}. {axes} {feedback?.Status}");
+                    else
+                        report($"{axes}   ·   {samples / elapsed:F0} Гц\n{feedback?.Status ?? feedbackError ?? "Управление без усилия."}");
                     start = now;
                     worst = samples = dropped = 0;
                     if (terminal && (Console.IsInputRedirected || Console.IsOutputRedirected)) break;

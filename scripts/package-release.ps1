@@ -15,13 +15,16 @@ try {
     $name = "GTA6Wheel-$version-preview-win-x64"
     $publish = Join-Path $stage 'publish'
     dotnet publish $project -c Release -r win-x64 --self-contained true -o $publish `
-        -p:PublicRelease=true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+        -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
     if ($LASTEXITCODE) { throw 'Launcher publish failed' }
 
     $bundle = Join-Path $stage 'bundle'
     $null = New-Item -ItemType Directory -Path $bundle
     Copy-Item -LiteralPath "$publish\GTA6Wheel.Launcher.exe", "$root\LICENSE", "$root\THIRD-PARTY-NOTICES.md" -Destination $bundle
     Copy-Item -LiteralPath "$publish\plugin", "$root\licenses" -Destination $bundle -Recurse
+    Copy-Item -LiteralPath "$root\Start-EyeTrack.cmd", "$root\CHANGELOG.md" -Destination $bundle
+    $tracking = New-Item -ItemType Directory -Path "$bundle\tracking"
+    Copy-Item -LiteralPath "$root\tracking\tracker.py", "$root\tracking\setup_ui.py", "$root\tracking\requirements.txt" -Destination $tracking.FullName
     $readme = (Get-Content -LiteralPath "$root\README.md" -Raw -Encoding UTF8) -split '<!-- source-build -->', 2
     Set-Content -LiteralPath "$bundle\README.md" -Value $readme[0].TrimEnd() -Encoding UTF8
 

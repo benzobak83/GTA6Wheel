@@ -16,6 +16,7 @@ typedef struct {
 } Packet;
 _Static_assert(sizeof(Packet) == 80, "S2W1 + PAD1");
 #define PAD_MAGIC 0x31444150u
+#define LOOK_MAGIC 0x32444150u // PAD2: reserved holds signed right X/Y, low word first
 
 typedef struct { uint64_t a, b; } Entity;
 static inline bool exists(Entity x) { return x.a || x.b; }

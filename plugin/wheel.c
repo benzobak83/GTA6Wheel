@@ -10,7 +10,7 @@
 #include "wheel_pad.h"
 
 #define VIEW(s) (vise_str_view_t){s, sizeof(s)-1}
-#define VERSION_STRING "0.8.0"
+#define VERSION_STRING "0.9.0"
 #define BRIDGE "Local\\GTA6Wheel.S2.v1"
 #define TELEMETRY "Local\\GTA6Wheel.S3.v1"
 #define STEERING 0x74D5E091
@@ -499,8 +499,9 @@ static uint64_t last_session;
 
 static bool buttons_allowed(const Signals *s, const Packet *p, const char *bridge)
 {
-    return !bridge && p->magic == DRIVING_MAGIC && p->pad_magic == PAD_MAGIC &&
-        !p->reserved && !((p->held | p->presses) & ~0x1fffffu) &&
+    return !bridge && p->magic == DRIVING_MAGIC &&
+        ((p->pad_magic == PAD_MAGIC && !p->reserved) || p->pad_magic == LOOK_MAGIC) &&
+        !((p->held | p->presses) & ~0x1fffffu) &&
         s->focus == 1 && s->overlay == 0 && s->online == 0 && s->networked == 0 &&
         s->loading == 0 && s->switching == 0 && s->cutscene == 0 && s->avatar == 0 &&
         s->pause >= 0 && (s->playing == 1 || s->pause > 0) &&
@@ -543,6 +544,8 @@ static void VISE_CALL tick(void *user, double dt)
     const char *prior_timing = drive.timing;
     const char *state = step(&drive, &frame, direct, record);
     bool fresh = allowed && !bridge && o.valid_frame && !strcmp(drive.timing, "ok");
+    if (!pad_look(&p, fresh && drive.active && wheel_pad.host_open))
+        log_line(VISE_LOG_ERROR, "GTA6Wheel: camera axis unavailable");
     if (share_pressed(&share, &p, fresh && s.pause == 0 && s.playing == 1 &&
                       s.visible == 1 && s.gameplay == 1)) share_camera();
     if (!pad_walk(&p, s.ped, walking && fresh)) {

@@ -5,6 +5,8 @@ internal sealed class RoadSettings
 {
     internal int Main = 100, Damping = 100, Boost = 100, Slide = 100, Vibration = 100, Impact = 100;
 
+    internal RoadSettings Copy() => (RoadSettings)MemberwiseClone();
+
     internal bool Change(char key)
     {
         static int Next(int n) => n > 0 ? n - 25 : 100;
