@@ -387,11 +387,14 @@ static void drive_test(void)
     BLOCK(s.model,0); BLOCK(speed,NAN); BLOCK(valid_frame,false);
 #undef BLOCK
     Packet valid = f.sample;
+    valid.degrees = 2160;
+    CHECK(!validate(&valid,f.now,f.frequency));
 #define INVALID(field,value) do { \
     Packet bad = valid; bad.field = (value); CHECK(validate(&bad,f.now,f.frequency)); \
 } while (0)
     INVALID(sequence,1); INVALID(sequence,0); INVALID(stamp,f.now-101); INVALID(stamp,f.now+1);
     INVALID(frequency,10); INVALID(version,2); INVALID(magic,1); INVALID(gas,1.1f);
+    INVALID(degrees,39); INVALID(degrees,2161);
     INVALID(steering,NAN); INVALID(steering,1.1f); INVALID(brake,-.1f); INVALID(gas,INFINITY);
 #undef INVALID
     f.now += 101;

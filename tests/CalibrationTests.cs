@@ -198,7 +198,7 @@ public sealed class CalibrationTests : IDisposable
             (p with { Left = [900, 1001, 100] }, "вне диапазона"),
             (p with { Brake = [] }, "набора"),
             (p with { Degrees = 0 }, "Угол"),
-            (p with { Degrees = 1081 }, "Угол")
+            (p with { Degrees = 2161 }, "Угол")
         })
         {
             Assert.Contains(message, Assert.Throws<InvalidDataException>(() => store.Save(bad, device)).Message);

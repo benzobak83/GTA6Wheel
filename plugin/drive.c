@@ -6,7 +6,7 @@ const char *validate(const Packet *p, int64_t now, int64_t frequency)
 {
     if (!p->sequence || p->sequence & 1) return "bridge-missing-or-busy";
     if ((p->magic != DIAGNOSTIC_MAGIC && p->magic != DRIVING_MAGIC) || p->version != 1 || !p->session ||
-        p->degrees < 40 || p->degrees > 1080 || p->usb > 1)
+        p->degrees < 40 || p->degrees > 2160 || p->usb > 1)
         return "invalid-profile-or-protocol";
     if (frequency <= 0 || p->frequency != frequency || p->stamp <= 0 ||
         p->stamp > now || now - p->stamp > frequency / 10) return "stale-wheel";

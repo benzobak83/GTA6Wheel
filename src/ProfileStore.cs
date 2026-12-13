@@ -14,6 +14,24 @@ internal sealed class ProfileStore(string directory)
 
     public string FilePath { get; } = Path.Combine(directory, "profile.json");
 
+    internal static ProfileStore ForKit(string directory, WheelKit kit)
+    {
+        var store = new ProfileStore(Path.Combine(directory, "profiles", kit.Key));
+        var legacy = new ProfileStore(directory);
+        if (!File.Exists(store.FilePath) && File.Exists(legacy.FilePath))
+        {
+            try
+            {
+                var old = JsonSerializer.Deserialize<Profile>(File.ReadAllText(legacy.FilePath), Options)?.Device;
+                if (old?.InstanceId == kit.Wheel.InstanceGuid && old.ProductId == kit.Wheel.ProductGuid &&
+                    old.PedalInstanceId == kit.Pedals?.InstanceGuid && old.PedalProductId == kit.Pedals?.ProductGuid)
+                    return legacy;
+            }
+            catch (JsonException) { /* Leave a damaged legacy file untouched. */ }
+        }
+        return store;
+    }
+
     public Calibration Load(Configuration current)
     {
         try

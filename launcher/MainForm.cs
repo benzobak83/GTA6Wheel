@@ -16,9 +16,13 @@ internal sealed partial class MainForm : Form
     private bool enableOnClick;
     private readonly Button calibrate = new() { Text = "Калибровать" };
     private readonly Button check = new() { Text = "Проверить руль" };
+    private readonly Button select = new() { Text = "Устройства…" };
+    private readonly Button bindings = new() { Text = "Кнопки и FFB…" };
+    private readonly DeviceStore devices = new(Program.DataDirectory());
+    private WheelKit? kit;
     private readonly Button install = new() { Text = "Установить плагин…" };
     private readonly Button remove = new() { Text = "Удалить плагин…" };
-    private readonly Label profile = new() { AutoSize = true };
+    private readonly Label profile = new() { AutoSize = true, MaximumSize = new Size(565, 0), UseMnemonic = false };
     private readonly Label status = new() { AutoSize = true, MaximumSize = new Size(570, 0) };
     private readonly CheckBox useRoad = new()
     {
@@ -50,7 +54,7 @@ internal sealed partial class MainForm : Form
             Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(20, 10, 20, 12), ColumnCount = 1
         };
         content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        content.Controls.Add(Section("Руль и педали", profile, Row(check, calibrate)));
+        content.Controls.Add(Section("Руль и педали", profile, Row(select, check, calibrate, bindings)));
         content.Controls.Add(LookPanel());
         var effects = RoadPanel();
         content.Controls.Add(Section("Заезд", Row(useRoad, TextLabel("Сила, %"), strength),
@@ -67,7 +71,7 @@ internal sealed partial class MainForm : Form
         });
         header.Controls.Add(new Label
         {
-            Text = "Thrustmaster T300RS  ·  одиночный сюжет офлайн",
+            Text = "Рули DirectInput  ·  одиночный сюжет офлайн",
             ForeColor = Color.FromArgb(187, 222, 209), AutoSize = true, Location = new Point(26, 58)
         });
         Controls.Add(content);
@@ -87,7 +91,14 @@ internal sealed partial class MainForm : Form
             }
         };
         StyleButton(start, primary: true);
-        foreach (var button in new[] { check, calibrate, stop, toggleForce, install, remove }) StyleButton(button);
+        foreach (var button in new[] { select, bindings, check, calibrate, stop, toggleForce, install, remove }) StyleButton(button);
+        Shown += async (_, _) => await RunOperation(async () =>
+        {
+            await Detect();
+            status.Text = File.Exists(Store.FilePath) ? "Можно запускать управление." : "Нажмите «Калибровать» для настройки руля и педалей.";
+        });
+        select.Click += async (_, _) => await RunOperation(SelectDevices);
+        bindings.Click += async (_, _) => await RunOperation(EditButtons);
         check.Click += async (_, _) => await RunOperation(CheckWheel);
         calibrate.Click += async (_, _) => await RunOperation(Calibrate);
         start.Click += async (_, _) => await RunOperation(Drive);
@@ -105,12 +116,40 @@ internal sealed partial class MainForm : Form
             if (camera != null) cameraStatus.Text = camera.Poll();
         };
         RefreshProfile();
-        status.Text = File.Exists(ProfilePath)
-            ? "Профиль готов к проверке. Можно запускать управление."
-            : "Подключите руль и пройдите калибровку.";
+        status.Text = "Поиск устройств DirectInput…";
     }
 
-    private static string ProfilePath => Path.Combine(Program.DataDirectory(), "profile.json");
+    private ProfileStore Store => ProfileStore.ForKit(Program.DataDirectory(),
+        kit ?? throw new InvalidOperationException("Сначала выберите руль."));
+
+    private async Task Detect()
+    {
+        var choice = devices.LoadChoice();
+        kit = null;
+        kit = choice.Resolve(await Task.Run(WheelDiscovery.Scan));
+        if (closeAfterStop) throw new InvalidOperationException("Закрытие приложения.");
+        RefreshProfile();
+    }
+
+    private async Task SelectDevices()
+    {
+        using var form = new DeviceForm(await Task.Run(WheelDiscovery.Scan), devices.LoadChoice());
+        if (form.ShowDialog(this) != DialogResult.OK) return;
+        devices.SaveChoice(form.Choice);
+        await Detect();
+        status.Text = File.Exists(Store.FilePath) ? "Профиль найден." : "Пройдите калибровку нового комплекта.";
+    }
+
+    private async Task EditButtons()
+    {
+        await Detect();
+        using var wheel = new DirectInputWheel(TextWriter.Null, Handle, kit);
+        using var form = new BindingsForm(wheel, devices.LoadWheel(kit!));
+        if (form.ShowDialog(this) != DialogResult.OK) return;
+        devices.SaveWheel(wheel.Kit, form.Settings);
+        status.Text = "Кнопки и направление FFB сохранены для этого руля.";
+    }
+
     private static string Installer => Path.Combine(AppContext.BaseDirectory, "plugin", "install.ps1");
     private static string PluginBinary => Path.Combine(AppContext.BaseDirectory, "plugin", "bin", "GTA6Wheel.asi");
 
@@ -183,13 +222,13 @@ internal sealed partial class MainForm : Form
     private void RefreshProfile()
     {
         RefreshLook();
-        profile.Text = File.Exists(ProfilePath) ? "На диске есть профиль калибровки." : "Профиль калибровки ещё не создан.";
+        profile.Text = kit?.Summary ?? "Если руль не найден, откройте «Устройства…».";
     }
 
     private void SetBusy(bool value)
     {
         busy = value;
-        start.Enabled = check.Enabled = calibrate.Enabled = install.Enabled = remove.Enabled = useRoad.Enabled = !value;
+        start.Enabled = select.Enabled = bindings.Enabled = check.Enabled = calibrate.Enabled = install.Enabled = remove.Enabled = useRoad.Enabled = !value;
         strength.Enabled = !value && useRoad.Checked;
         UpdateLookButtons();
     }
@@ -223,13 +262,14 @@ internal sealed partial class MainForm : Form
     private async Task CheckWheel()
     {
         status.Text = "Поиск руля и педалей…";
+        await Detect();
         nint window = Handle;
         var result = await Task.Run(() =>
         {
             using var report = new StringWriter();
-            using var wheel = new DirectInputWheel(report, window);
+            using var wheel = new DirectInputWheel(report, window, kit);
             var sample = wheel.InitialReading();
-            var store = new ProfileStore(Program.DataDirectory());
+            var store = Store;
             try
             {
                 var calibration = store.Load(wheel.Configuration);
@@ -249,27 +289,41 @@ internal sealed partial class MainForm : Form
 
     private async Task Calibrate()
     {
+        await Detect();
+        await CalibrateSelected();
+    }
+
+    private async Task CalibrateSelected()
+    {
         status.Text = "Подготовка калибровки…";
         nint window = Handle;
         using var wheel = await Task.Run(() =>
         {
-            var device = new DirectInputWheel(TextWriter.Null, window);
+            var device = new DirectInputWheel(TextWriter.Null, window, kit);
             try { device.InitialReading(); return device; }
             catch { device.Dispose(); throw; }
         });
-        using var wizard = new CalibrationForm(wheel, new ProfileStore(Program.DataDirectory()));
+        using var wizard = new CalibrationForm(wheel, Store);
         status.Text = wizard.ShowDialog(this) == DialogResult.OK
-            ? "Профиль сохранён. Можно запускать управление."
+            ? wheel.Kit.T300 ? "Профиль сохранён. Можно запускать управление."
+                : "Профиль сохранён. Назначьте действия в «Кнопки и FFB…»."
             : "Калибровка завершена без сохранения.";
     }
 
     private async Task Drive()
     {
         if (useLook.Checked && !SaveLook()) return;
-        if (!File.Exists(ProfilePath))
+        var previous = kit?.Fixed;
+        await Detect();
+        if (previous != null && previous != kit!.Fixed)
         {
-            await Calibrate();
-            if (!File.Exists(ProfilePath)) return;
+            status.Text = "Комплект изменился. Проверьте устройства и нажмите «Запустить управление» ещё раз.";
+            return;
+        }
+        if (!File.Exists(Store.FilePath))
+        {
+            await CalibrateSelected();
+            if (!File.Exists(Store.FilePath)) return;
         }
 
         int limit = (int)strength.Value * 100;
@@ -285,11 +339,11 @@ internal sealed partial class MainForm : Form
             if (useLook.Checked) camera = new Webcam();
             await Task.Run(() =>
             {
-                using var wheel = new DirectInputWheel(TextWriter.Null, window);
+                using var wheel = new DirectInputWheel(TextWriter.Null, window, kit);
                 wheel.InitialReading();
                 string directory = Program.DataDirectory();
                 Calibration calibration;
-                try { calibration = new ProfileStore(directory).Load(wheel.Configuration); }
+                try { calibration = Store.Load(wheel.Configuration); }
                 catch (InvalidDataException ex) { throw new InvalidDataException("Проверьте подключение и повторите калибровку. " + ex.Message, ex); }
                 if (cancel.IsCancellationRequested) return;
                 using var bridge = new DriveBridge(calibration, drive: true, buttons: () => wheel.Buttons, look: camera?.Input);
@@ -327,16 +381,9 @@ internal sealed partial class MainForm : Form
         if (busy)
         {
             e.Cancel = true;
-            if (installingLook != null)
-            {
-                closeAfterStop = true;
-                installingLook.Cancel();
-            }
-            if (driving is not null)
-            {
-                closeAfterStop = true;
-                StopDrive();
-            }
+            closeAfterStop = true;
+            installingLook?.Cancel();
+            if (driving is not null) StopDrive();
         }
         base.OnFormClosing(e);
     }

@@ -25,7 +25,7 @@ internal sealed class Calibration
     private readonly int steering, gas, brake;
     public Profile Profile { get; }
 
-    public static bool ValidAngle(int degrees) => degrees is >= 40 and <= 1080;
+    public static bool ValidAngle(int degrees) => degrees is >= 40 and <= 2160;
 
     public Calibration(Profile profile, Configuration current)
     {
@@ -38,14 +38,14 @@ internal sealed class Calibration
         var axes = current.Axes;
         if (profile.Device.PedalInstanceId != current.PedalInstanceId ||
             profile.Device.PedalProductId != current.PedalProductId)
-            throw new InvalidDataException("Профиль относится к другому комплекту педалей. Проверьте подключение T-LCM.");
+            throw new InvalidDataException("Профиль относится к другому комплекту педалей. Проверьте подключение USB-педалей.");
         if (axes.Length == 0 || axes.Any(a => a.Span <= 0 || string.IsNullOrWhiteSpace(a.Name)) ||
             axes.DistinctBy(a => (a.UsbPedal, a.Name)).Count() != axes.Length ||
             axes.DistinctBy(a => (a.UsbPedal, a.ObjectId)).Count() != axes.Length ||
             profile.Device.Axes is null || !axes.SequenceEqual(profile.Device.Axes))
             throw new InvalidDataException("Схема или диапазоны осей изменились либо недоступны.");
         if (!ValidAngle(profile.Degrees))
-            throw new InvalidDataException("Угол поворота должен быть от 40 до 1080°.");
+            throw new InvalidDataException("Угол поворота должен быть от 40 до 2160°.");
 
         CheckSample(profile.Neutral);
         steering = MovedAxis(profile.Left, "левый упор");
@@ -60,7 +60,7 @@ internal sealed class Calibration
             throw new InvalidDataException("Общая ось. Для руля, газа и тормоза нужны три независимые оси.");
         if (axes[steering].UsbPedal || axes[gas].UsbPedal != current.PedalInstanceId.HasValue ||
             axes[brake].UsbPedal != current.PedalInstanceId.HasValue)
-            throw new InvalidDataException("Проверьте замеры руля и педалей T-LCM. Использованы оси другого устройства.");
+            throw new InvalidDataException("Проверьте замеры руля и USB-педалей. Использованы оси другого устройства.");
         if (Map(profile.Gas).Brake > 0 || Map(profile.Brake).Gas > 0)
             throw new InvalidDataException("При нажатии одной педали меняется показание второй. Проверьте раздельный режим педалей.");
 

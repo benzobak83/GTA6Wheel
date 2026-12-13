@@ -69,7 +69,7 @@ internal sealed class ForceDevice : IForceDevice
             const ForceFeedbackState off = ForceFeedbackState.SafetySwitchOff | ForceFeedbackState.ActuatorsOff |
                 ForceFeedbackState.PowerOff | ForceFeedbackState.Paused | ForceFeedbackState.DeviceLost;
             return (state & off) == 0 ? $"DirectInput — {state}" :
-                $"DirectInput — {state}. Драйвер сообщает об отключении FFB. Проверьте тест сил в панели Thrustmaster.";
+                $"DirectInput — {state}. Драйвер сообщает об отключении FFB. Проверьте тест сил в панели драйвера руля.";
         }
         catch (SharpGen.Runtime.SharpGenException)
         {

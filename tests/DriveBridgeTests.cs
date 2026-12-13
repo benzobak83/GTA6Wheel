@@ -16,16 +16,16 @@ public class DriveBridgeTests
             3 => (0x045e, 0x0b13),
             _ => null
         };
-        var kit = DirectInputWheel.ThrustmasterHids([new(1, 2), new(2, 2)], Lookup);
-        var withPad = DirectInputWheel.ThrustmasterHids([new(2, 2), new(3, 2), new(4, 0), new(1, 2)], Lookup);
-        Assert.False(DirectInputWheel.NeedsDeviceCheck(withPad, kit, 0xb66e));
-        Assert.False(DirectInputWheel.NeedsDeviceCheck(kit, withPad, 0xb66e));
-        Assert.True(DirectInputWheel.NeedsDeviceCheck(kit, null, 0xb66e));
+        var kit = DirectInputWheel.KitHids([new(1, 2), new(2, 2)], Lookup, 0xb66e044f, 0xb371044f);
+        var withPad = DirectInputWheel.KitHids([new(2, 2), new(3, 2), new(4, 0), new(1, 2)], Lookup, 0xb66e044f, 0xb371044f);
+        Assert.False(DirectInputWheel.NeedsDeviceCheck(withPad, kit));
+        Assert.False(DirectInputWheel.NeedsDeviceCheck(kit, withPad));
+        Assert.True(DirectInputWheel.NeedsDeviceCheck(kit, null));
         foreach (var devices in new DirectInputWheel.RawDevice[][] {
             [new(1, 2)], [new(2, 2)], [new(5, 2), new(2, 2)], [new(1, 2), new(2, 2), new(5, 2)] })
         {
-            var changed = DirectInputWheel.ThrustmasterHids(devices, Lookup);
-            Assert.Throws<IOException>(() => DirectInputWheel.NeedsDeviceCheck(kit, changed, 0xb66e));
+            var changed = DirectInputWheel.KitHids(devices, Lookup, 0xb66e044f, 0xb371044f);
+            Assert.Throws<IOException>(() => DirectInputWheel.NeedsDeviceCheck(kit, changed));
         }
     }
 

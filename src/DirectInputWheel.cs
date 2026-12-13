@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Text.RegularExpressions;
 using SharpGen.Runtime;
 using Vortice.DirectInput;
 
@@ -16,42 +15,34 @@ internal sealed class DirectInputWheel : IDisposable
     public Configuration Configuration { get; }
     internal uint Buttons { get; private set; }
 
+    private readonly WheelSettings settings;
+    public WheelKit Kit { get; }
+    internal bool[] RawButtons { get; private set; } = [];
+
     internal static DeviceInstance Select(IEnumerable<DeviceInstance> connected)
     {
-        var matches = connected.Where(d =>
-        {
-            // DirectInput HID product GUID starts with PID and VID.
-            string id = d.ProductGuid.ToString("N");
-            return id.StartsWith("b66e044f", StringComparison.Ordinal) ||
-                (id[4..8] == "044f" && Regex.IsMatch($"{d.ProductName} {d.InstanceName}",
-                    @"\bT\s*300(?:\s*RS)?\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant));
-        }).ToArray();
+        var matches = connected.Where(d => WheelDiscovery.Valid(d) && WheelDiscovery.IsWheel(d)).ToArray();
         return matches.Length switch
         {
-            1 when matches[0].InstanceGuid != Guid.Empty => matches[0],
-            1 => throw new InvalidOperationException("Идентификатор базы недоступен."),
-            0 => throw new InvalidOperationException("T300RS не найдена. Проверьте подключение USB и драйвер Windows."),
-            _ => throw new InvalidOperationException("Обнаружено несколько баз T300RS. Оставьте подключённой одну.")
+            1 => matches[0],
+            0 => throw new InvalidOperationException("База не найдена автоматически. Выберите руль в «Устройства» или проверьте драйвер."),
+            _ => throw new InvalidOperationException("Найдено несколько рулей. Выберите нужный в «Устройства».")
         };
     }
 
     internal static DeviceInstance? SelectPedals(IEnumerable<DeviceInstance> connected)
     {
-        var matches = connected.Where(d => d.ProductGuid.ToString("N").StartsWith("b371044f", StringComparison.Ordinal)).ToArray();
+        var matches = connected.Where(d => WheelDiscovery.Valid(d) && WheelDiscovery.IsPedals(d)).ToArray();
         return matches.Length switch
         {
             0 => null,
-            1 when matches[0].InstanceGuid != Guid.Empty => matches[0],
-            1 => throw new InvalidOperationException("Идентификатор T-LCM недоступен."),
-            _ => throw new InvalidOperationException("Подключено несколько T-LCM. Оставьте один комплект.")
+            1 => matches[0],
+            _ => throw new InvalidOperationException("Найдено несколько комплектов педалей. Выберите нужный в «Устройства».")
         };
     }
 
-    private (DeviceInstance Wheel, DeviceInstance? Pedals) Selected()
-    {
-        var devices = input.GetDevices(DeviceClass.GameControl, DeviceEnumerationFlags.AttachedOnly);
-        return (Select(devices), SelectPedals(devices));
-    }
+    private WheelKit Selected(DeviceChoice choice) =>
+        choice.Resolve(input.GetDevices(DeviceClass.GameControl, DeviceEnumerationFlags.AttachedOnly).ToArray());
 
     internal static void Describe(TextWriter output, DeviceInstance selected, bool? supportsFfb)
     {
@@ -68,13 +59,19 @@ internal sealed class DirectInputWheel : IDisposable
 
     private readonly nint window;
 
-    public DirectInputWheel(TextWriter output, nint window = 0)
+    public DirectInputWheel(TextWriter output, nint window = 0, WheelKit? expected = null)
     {
         this.window = window != 0 ? window : GetConsoleWindow();
         input = DInput.DirectInput8Create();
         try
         {
-            var (selected, usb) = Selected();
+            var store = new DeviceStore(Program.DataDirectory());
+            Kit = Selected(expected?.Fixed ?? store.LoadChoice());
+            var (selected, usb) = Kit;
+            if (expected != null && (expected.Wheel.ProductGuid != selected.ProductGuid ||
+                expected.Pedals?.ProductGuid != usb?.ProductGuid))
+                throw new InvalidOperationException("Состав устройств изменился. Повторите поиск.");
+            settings = store.LoadWheel(Kit);
             bool? supported = null;
             try
             {
@@ -90,16 +87,17 @@ internal sealed class DirectInputWheel : IDisposable
             var axes = OpenAxes(device);
             if (usb is not null)
             {
-                output.WriteLine($"Педали T-LCM (USB) — {usb.ProductName}, ID {usb.InstanceGuid}");
+                output.WriteLine($"Педали (USB) — {WheelDiscovery.Name(usb)}, ID {usb.InstanceGuid}");
                 pedals = input.CreateDevice(usb.InstanceGuid);
                 var pedalAxes = OpenAxes(pedals);
-                if (pedalAxes.Length < 2 || !axes.Any(a => a.Name == nameof(JoystickOffset.X)))
-                    throw new InvalidOperationException("Недоступны ось руля X или раздельные оси T-LCM.");
-                // Ignore unused pedal inputs on the base when T-LCM is connected over USB.
-                axes = [axes.Single(a => a.Name == nameof(JoystickOffset.X)),
-                    .. pedalAxes.Select(a => a with { UsbPedal = true })];
+                if (pedalAxes.Length < 2)
+                    throw new InvalidOperationException("Для газа и тормоза нужны две независимые оси USB-педалей.");
+                // Preserve the exact axis layout of existing T300 + T-LCM profiles.
+                if (Kit.T300 && axes.Any(a => a.Name == nameof(JoystickOffset.X)))
+                    axes = [axes.Single(a => a.Name == nameof(JoystickOffset.X))];
+                axes = [.. axes, .. pedalAxes.Select(a => a with { UsbPedal = true })];
             }
-            else output.WriteLine("Педали через базу T300RS. Отдельные T-LCM по USB не обнаружены.");
+            else output.WriteLine("Педали через руль.");
             Configuration = new Configuration(selected.InstanceGuid, selected.ProductGuid, axes,
                 usb?.InstanceGuid, usb?.ProductGuid);
         }
@@ -141,7 +139,8 @@ internal sealed class DirectInputWheel : IDisposable
         device.SetCooperativeLevel(window, CooperativeLevel.NonExclusive | CooperativeLevel.Background).CheckError();
         device.SetDataFormat<RawJoystickState>().CheckError();
         // EnumObjects may use native offsets. Resolve positions in the chosen
-        // RawJoystickState format and check that every absolute axis is present.
+        // RawJoystickState format. Some bases expose additional vendor axes
+        // outside the eight standard positions. Calibration uses mapped axes only.
         var remaining = device.GetObjects(DeviceObjectTypeFlags.AbsoluteAxis)
             .Select(o => o.ObjectId).ToHashSet();
         var axes = new List<Axis>();
@@ -163,7 +162,7 @@ internal sealed class DirectInputWheel : IDisposable
                 throw new InvalidOperationException($"Диапазон оси {(JoystickOffset)offset} недоступен.");
             axes.Add(new Axis(((JoystickOffset)offset).ToString(), (int)id, range.Minimum, range.Maximum));
         }
-        if (remaining.Count != 0 || axes.Count == 0)
+        if (axes.Count == 0)
             throw new InvalidOperationException("Не удалось определить схему осей DirectInput.");
         device.Acquire().CheckError();
         return axes.ToArray();
@@ -171,9 +170,8 @@ internal sealed class DirectInputWheel : IDisposable
 
     // The T300RS (044f:b66e) pulls toward lower raw X for a positive
     // ConstantForce magnitude. Convert physical torque only at the motor.
-    internal static int ForcePolarity(Guid product, int leftX, int rightX) =>
-        product.ToString("N").StartsWith("b66e044f", StringComparison.Ordinal)
-            ? leftX.CompareTo(rightX) : 1;
+    internal static int ForcePolarity(Guid product, int leftX, int rightX, bool invert = false) =>
+        WheelDiscovery.KnownMotor(product) ^ invert ? leftX.CompareTo(rightX) : rightX.CompareTo(leftX);
 
     // Keep the existing data format and the separate USB pedals unchanged.
     internal ForceDevice OpenForce(Profile profile)
@@ -185,7 +183,7 @@ internal sealed class DirectInputWheel : IDisposable
             !device.Capabilities.Flags.HasFlag(DeviceFlags.ForceFeedback))
             throw new InvalidOperationException("Для FFB нужны рулевая ось X и поддержка усилия драйвером.");
         return new ForceDevice(device, window,
-            ForcePolarity(Configuration.ProductId, profile.Left[x], profile.Right[x]));
+            ForcePolarity(Configuration.ProductId, profile.Left[x], profile.Right[x], settings.InvertForce));
     }
 
     public int[] InitialReading()
@@ -194,7 +192,8 @@ internal sealed class DirectInputWheel : IDisposable
         long deadline = Environment.TickCount64 + 2500;
         // The T-LCM driver sometimes starts with every axis at the exact
         // DirectInput midpoint until the first HID report arrives.
-        while (IsInitialPedalState(Configuration.Axes, sample))
+        while (Configuration.PedalProductId?.ToString("N").StartsWith("b371044f", StringComparison.Ordinal) == true &&
+               IsInitialPedalState(Configuration.Axes, sample))
         {
             if (Environment.TickCount64 >= deadline)
                 throw new InvalidOperationException("Нет начальных данных T-LCM. Нажмите и отпустите педаль, затем перезапустите программу.");
@@ -210,16 +209,16 @@ internal sealed class DirectInputWheel : IDisposable
 
     public int[] Read()
     {
-        var (wheel, usb) = Selected();
-        if (wheel.InstanceGuid != Configuration.InstanceId)
+        var (wheel, usb) = Selected(Kit.Fixed);
+        if (wheel.ProductGuid != Configuration.ProductId)
             throw new InvalidOperationException("База сменилась. Перезапустите диагностику.");
-        if (usb?.InstanceGuid != Configuration.PedalInstanceId)
-            throw new InvalidOperationException("Подключение T-LCM изменилось. Перезапустите программу.");
+        if (usb?.ProductGuid != Configuration.PedalProductId)
+            throw new InvalidOperationException("Подключение педалей изменилось. Перезапустите программу.");
         return PollAxes();
     }
 
     // EnumDevices can take >100 ms. Check actual identities only when a
-    // Thrustmaster HID changes, not when an Xbox pad or mouse goes to sleep.
+    // selected HID changes, not when an Xbox pad or mouse goes to sleep.
     [StructLayout(LayoutKind.Sequential)]
     internal readonly record struct RawDevice(nint Handle, uint Type);
 
@@ -261,8 +260,8 @@ internal sealed class DirectInputWheel : IDisposable
             ? (info.Vendor, info.Product) : null;
     }
 
-    internal static HashSet<(nint Handle, uint Product)>? ThrustmasterHids(ReadOnlySpan<RawDevice> list,
-        Func<nint, (uint Vendor, uint Product)?> lookup)
+    internal static HashSet<(nint Handle, uint Product)>? KitHids(ReadOnlySpan<RawDevice> list,
+        Func<nint, (uint Vendor, uint Product)?> lookup, uint wheel, uint? pedals)
     {
         const uint hid = 2;
         var result = new HashSet<(nint, uint)>();
@@ -270,38 +269,38 @@ internal sealed class DirectInputWheel : IDisposable
         {
             if (item.Type != hid) continue;
             if (lookup(item.Handle) is not { } info) return null;
-            if (info.Vendor == 0x044f) result.Add((item.Handle, info.Product));
+            uint id = (info.Product << 16) | info.Vendor;
+            if (id == wheel || id == pedals) result.Add((item.Handle, id));
         }
         return result;
     }
 
     internal static bool NeedsDeviceCheck(HashSet<(nint Handle, uint Product)>? previous,
-        HashSet<(nint Handle, uint Product)>? current, uint wheelProduct)
+        HashSet<(nint Handle, uint Product)>? current)
     {
         if (previous == null || current == null) return true;
-        if (previous.SetEquals(current)) return false;
         // A replug can retain the same DirectInput GUID. Never resume FFB
         // automatically across a change of wheel or pedal HID handles.
-        if (previous.Except(current).Concat(current.Except(previous))
-            .Any(item => item.Product == wheelProduct || item.Product == 0xb371))
-            throw new IOException("Изменилось подключение руля или T-LCM. Перезапустите мост.");
-        return true;
+        if (!previous.SetEquals(current))
+            throw new IOException("Изменилось подключение руля или педалей. Перезапустите управление.");
+        return previous.Count == 0;
     }
 
     public Func<int[]> StartPolling()
     {
         var buffer = new RawDevice[32];
         var previous = Snapshot(ref buffer).ToArray();
-        var kit = ThrustmasterHids(previous, LookupHid);
-        uint wheelProduct = BitConverter.ToUInt16(Configuration.ProductId.ToByteArray(), 2);
+        uint wheelProduct = BitConverter.ToUInt32(Configuration.ProductId.ToByteArray());
+        uint? pedalProduct = Configuration.PedalProductId is Guid p ? BitConverter.ToUInt32(p.ToByteArray()) : null;
+        var kit = KitHids(previous, LookupHid, wheelProduct, pedalProduct);
         Read();
         return () =>
         {
             var current = Snapshot(ref buffer);
             if (!current.SequenceEqual(previous))
             {
-                var nextKit = ThrustmasterHids(current, LookupHid);
-                bool verify = NeedsDeviceCheck(kit, nextKit, wheelProduct);
+                var nextKit = KitHids(current, LookupHid, wheelProduct, pedalProduct);
+                bool verify = NeedsDeviceCheck(kit, nextKit);
                 var values = verify ? Read() : PollAxes();
                 kit = nextKit;
                 previous = current.ToArray();
@@ -315,8 +314,9 @@ internal sealed class DirectInputWheel : IDisposable
     {
         device.Poll().CheckError();
         var wheelState = device.GetCurrentJoystickState();
-        Buttons = WheelButtons.Map(wheelState.Buttons,
-            wheelState.PointOfViewControllers.Length > 0 ? wheelState.PointOfViewControllers[0] : -1);
+        RawButtons = wheelState.Buttons;
+        Buttons = WheelButtons.Map(RawButtons,
+            wheelState.PointOfViewControllers.Length > 0 ? wheelState.PointOfViewControllers[0] : -1, settings.Mapping);
         if (pedals != null) pedals.Poll().CheckError();
         var pedalState = pedals?.GetCurrentJoystickState();
         return Configuration.Axes.Select(axis => ReadAxis(axis, axis.UsbPedal ? pedalState! : wheelState)).ToArray();

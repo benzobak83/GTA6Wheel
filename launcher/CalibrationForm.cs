@@ -2,7 +2,7 @@ namespace GTA6Wheel.Launcher;
 
 internal sealed class CalibrationForm(DirectInputWheel wheel, ProfileStore store) : Form
 {
-    private readonly NumericUpDown degrees = new() { Minimum = 40, Maximum = 1080, Width = 100 };
+    private readonly NumericUpDown degrees = new() { Minimum = 40, Maximum = 2160, Width = 100 };
     private readonly Label instruction = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
     private readonly Label stage = new() { AutoSize = true, ForeColor = Color.FromArgb(22, 107, 89) };
     private readonly Button next = new() { AutoSize = true };
@@ -59,7 +59,7 @@ internal sealed class CalibrationForm(DirectInputWheel wheel, ProfileStore store
         };
         instruction.Text = step switch
         {
-            -1 => "Укажите полный угол поворота в градусах из панели управления Thrustmaster.",
+            -1 => "Укажите полный угол поворота в градусах из панели драйвера руля.",
             _ when step == count => replace ? "Заменить существующий профиль?" : "Сохранить профиль руля и педалей?",
             _ => Program.CalibrationSteps[step]
         };

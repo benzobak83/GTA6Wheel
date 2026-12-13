@@ -10,6 +10,8 @@ __pycache__/
 .env
 *.pyc
 profile.json
+devices.json
+wheels/*.json
 look-v1.json
 force-*.csv
 _bmad/

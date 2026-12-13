@@ -15,28 +15,37 @@ internal static class Program
             return 0;
         }
         bool withForce = args is ["--ffb"] or ["--ffb-road"];
-        if (!withForce && args is not ([] or ["--diagnose"] or ["--calibrate"] or ["--axes"] or ["--bridge"] or ["--drive"]))
+        if (!withForce && args is not ([] or ["--devices"] or ["--diagnose"] or ["--calibrate"] or ["--axes"] or ["--bridge"] or ["--drive"]))
         {
-            Console.Error.WriteLine("Запуск без параметров или с одним из --diagnose, --axes, --calibrate, --demo, --bridge, --drive, --ffb, --ffb-road.");
+            Console.Error.WriteLine("Запуск без параметров или с одним из --devices, --diagnose, --axes, --calibrate, --demo, --bridge, --drive, --ffb, --ffb-road.");
             return 2;
         }
 
         try
         {
+            if (args is ["--devices"])
+            {
+                var devices = WheelDiscovery.Scan();
+                foreach (var d in devices)
+                    Console.WriteLine($"{WheelDiscovery.Name(d)} · {d.Type} · {d.InstanceGuid}");
+                var kit = new DeviceStore(DataDirectory()).LoadChoice().Resolve(devices);
+                Console.WriteLine($"Выбрано — {kit.Summary}");
+                return 0;
+            }
             using var wheel = new DirectInputWheel(Console.Out);
             var current = wheel.Configuration;
             var sample = wheel.InitialReading();
             if (args is ["--axes"])
             {
                 Monitor(wheel, values => string.Join("  ", current.Axes.Select((a, i) =>
-                    $"{(a.UsbPedal ? "T-LCM" : "T300RS")}.{a.Name}={values[i],5}")));
+                    $"{(a.UsbPedal ? "Педали" : "Руль")}.{a.Name}={values[i],5}")));
                 return 0;
             }
             Console.WriteLine("Оси DirectInput — " + string.Join(", ",
-                current.Axes.Select((a, i) => $"{(a.UsbPedal ? "T-LCM" : "T300RS")}.{a.Name}={sample[i]} [{a.Minimum}…{a.Maximum}]")));
+                current.Axes.Select((a, i) => $"{(a.UsbPedal ? "Педали" : "Руль")}.{a.Name}={sample[i]} [{a.Minimum}…{a.Maximum}]")));
             if (args is ["--diagnose"]) return 0;
 
-            var store = new ProfileStore(DataDirectory());
+            var store = ProfileStore.ForKit(DataDirectory(), wheel.Kit);
             if (withForce || args is ["--bridge"] or ["--drive"])
             {
                 var validated = store.Load(current);
@@ -46,7 +55,7 @@ internal static class Program
                 int limit = interactive ? ChooseLimit(Prompt) : 0;
                 var read = wheel.StartPolling();
                 if (!interactive) bridge.Run(read);
-                else RunFeedback(bridge, wheel, validated.Profile, read, limit, Path.GetDirectoryName(store.FilePath)!);
+                else RunFeedback(bridge, wheel, validated.Profile, read, limit, DataDirectory());
                 return 0;
             }
             Calibration? calibration = null;
@@ -181,9 +190,9 @@ internal static class Program
         }
 
         int degrees;
-        while (!int.TryParse(Ask("Введите фактический угол из драйвера в градусах (40–1080)."), out degrees)
+        while (!int.TryParse(Ask("Введите фактический угол из драйвера в градусах (40–2160)."), out degrees)
                || !Calibration.ValidAngle(degrees))
-            Console.WriteLine("Нужно целое число от 40 до 1080.");
+            Console.WriteLine("Нужно целое число от 40 до 2160.");
 
         bool replace = File.Exists(store.FilePath);
         Console.WriteLine(replace

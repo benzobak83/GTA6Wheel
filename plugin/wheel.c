@@ -10,7 +10,7 @@
 #include "wheel_pad.h"
 
 #define VIEW(s) (vise_str_view_t){s, sizeof(s)-1}
-#define VERSION_STRING "0.9.2"
+#define VERSION_STRING "0.10.0"
 #ifdef GTA6WHEEL_MOCK
 #define BRIDGE "Local\\GTA6Wheel.Mock.S2.v1"
 #define TELEMETRY "Local\\GTA6Wheel.Mock.S3.v1"
