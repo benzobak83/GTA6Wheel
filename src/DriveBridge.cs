@@ -108,7 +108,7 @@ internal sealed class DriveBridge : IDisposable
             : T("Diagnostics. Vehicle controls are disabled.", "Диагностика. Управление автомобилем отключено."));
         if (buttons != null)
         {
-            Console.WriteLine(T("GTA6Wheel 0.10.0 · Throttle → R2, brake → L2. Share → F7. While driving, D-pad controls the camera and PS + D-pad controls the phone.", "GTA6Wheel 0.10.0 · Газ → R2, тормоз → L2. Share → F7. За рулём крестовина — камера, PS + крестовина — телефон."));
+            Console.WriteLine(T("GTA6Wheel 0.10.1 · Throttle → R2, brake → L2. Share → F7. While driving, D-pad controls the camera and PS + D-pad controls the phone.", "GTA6Wheel 0.10.1 · Газ → R2, тормоз → L2. Share → F7. За рулём крестовина — камера, PS + крестовина — телефон."));
             Console.WriteLine(T("On foot · Throttle moves forward, brake moves backward, and the wheel sets direction. Release the pedals after exiting the vehicle.", "Пешком · газ — вперёд, тормоз — назад, руль — направление. После выхода из машины отпустите педали."));
         }
         uint profile = view.ReadUInt32(60);

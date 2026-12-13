@@ -20,7 +20,7 @@ try {
 
     $bundle = Join-Path $stage 'bundle'
     $null = New-Item -ItemType Directory -Path $bundle
-    Copy-Item -LiteralPath "$publish\GTA6Wheel.Launcher.exe", "$root\LICENSE", "$root\THIRD-PARTY-NOTICES.md" -Destination $bundle
+    Copy-Item -LiteralPath "$publish\GTA6Wheel.Launcher.exe", "$root\LICENSE", "$root\THIRD-PARTY-NOTICES.md", "$root\THIRD-PARTY-NOTICES.ru.md" -Destination $bundle
     Copy-Item -LiteralPath "$publish\plugin", "$root\licenses" -Destination $bundle -Recurse
     Copy-Item -LiteralPath "$root\Start.cmd", "$root\Start-EyeTrack.cmd",
         "$root\CHANGELOG.md", "$root\CHANGELOG.ru.md" -Destination $bundle

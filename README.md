@@ -4,7 +4,7 @@
 
 Drive in GTA VI's offline story mode with a **DirectInput** steering wheel and pedals. The pedals provide analog throttle and braking, and force feedback adds resistance at the wheel. With a compatible webcam, you can look around from the driver's seat using your head and eyes.
 
-**[Download for Windows x64](https://github.com/benzobak83/GTA6Wheel/releases/download/v0.10.0-preview/GTA6Wheel-0.10.0-preview-win-x64.zip)** · [Release and SHA-256 checksum](https://github.com/benzobak83/GTA6Wheel/releases/tag/v0.10.0-preview)
+**[Download for Windows x64](https://github.com/benzobak83/GTA6Wheel/releases/download/v0.10.1-preview/GTA6Wheel-0.10.1-preview-win-x64.zip)** · [Release and SHA-256 checksum](https://github.com/benzobak83/GTA6Wheel/releases/tag/v0.10.1-preview)
 
 **[Getting started](#getting-started)** · [Controls](#controls) · [Force feedback](#ffb-road) · [Head and gaze tracking](#head-and-gaze-tracking) · [Troubleshooting](#troubleshooting)
 
@@ -25,7 +25,7 @@ Detection, axis readings, and calibration loading were verified on a Thrustmaste
 
 You need **Windows x64**, **GTA VI 1.0.2.1**, and **Vodka 0.7.0** with VISE (ABI 1.5 or later within 1.x). Vodka launches the game and loads the GTA6Wheel plugin. Install the game and Vodka separately. The webcam and Python are optional for driving.
 
-1. **Download the build.** Open **Releases → Assets** and select `GTA6Wheel-0.10.0-preview-win-x64.zip`. The **Source code** archives are for developers. Extract the entire ZIP into its own folder. It contains the app, plugin, and .NET runtime.
+1. **Download the build.** Open **Releases → Assets** and select `GTA6Wheel-0.10.1-preview-win-x64.zip`. The **Source code** archives are for developers. Extract the entire ZIP into its own folder. It contains the app, plugin, and .NET runtime.
 2. **Check the wheel.** Connect the wheel and pedals. Note the full rotation range in the driver's control panel and close it. Double-click **Start.cmd**, check the device names, and click **Check wheel**. In builds with a language selector, the dropdown is at the top right. **System language** uses Russian for a Russian Windows display language and English otherwise. You can also select **Русский** or **English** explicitly.
 3. **Calibrate.** Click **Calibrate**, enter the driver's rotation range, and click **Next**. Click **Capture sample** in each position below, then click **Save**.
 

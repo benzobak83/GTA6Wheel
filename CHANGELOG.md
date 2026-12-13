@@ -2,7 +2,7 @@
 
 [Русская версия](CHANGELOG.ru.md)
 
-## Unreleased
+## 0.10.1-preview
 
 - The launcher defaults to the Windows display language, with English as the fallback. The launcher, console, and webcam calibration support English and Russian. Language choice is saved.
 

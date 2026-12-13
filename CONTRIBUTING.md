@@ -1,5 +1,7 @@
 # Contributing to GTA6Wheel
 
+[Русский](CONTRIBUTING.ru.md)
+
 Use Windows x64, the .NET 8 x64 SDK, and Zig 0.15.2. Add Zig to PATH or set `ZIG_EXE` to the full path of `zig.exe`. Run these commands from the repository root.
 
 ```powershell
