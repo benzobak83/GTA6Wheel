@@ -50,12 +50,11 @@ internal sealed class FeedbackControls
 internal sealed class ForceFeedback : IDisposable
 {
     internal const int Ceiling = ForceDevice.Ceiling;
-    private const int BaseLimit = 1000;
     private readonly Func<IForceDevice> open;
     private readonly long frequency;
     private readonly int limit;
     private readonly TextWriter log;
-    private readonly RoadFeedback? road;
+    private readonly RoadFeedback road;
     private IForceDevice? device;
     private DriveTelemetry previous;
     private long wheelTime, lastRenewal, lastStart, validSince;
@@ -70,7 +69,7 @@ internal sealed class ForceFeedback : IDisposable
     internal string Status { get; private set; }
 
     internal ForceFeedback(Func<IForceDevice> open, int limit, TextWriter log, long frequency,
-        bool useRoad = false, bool startEnabled = true, bool terminal = true, FeedbackControls? controls = null)
+        bool startEnabled = true, bool terminal = true, FeedbackControls? controls = null)
     {
         this.open = open;
         this.limit = Math.Clamp(limit, 0, Ceiling);
@@ -79,7 +78,7 @@ internal sealed class ForceFeedback : IDisposable
         this.terminal = terminal;
         this.controls = controls;
         Status = Off;
-        if (useRoad) road = new RoadFeedback(frequency);
+        road = new RoadFeedback(frequency);
         if (startEnabled) SetRequested(true);
         if (controls != null) controls.Available = true;
     }
@@ -109,20 +108,7 @@ internal sealed class ForceFeedback : IDisposable
     internal void TerminalKey(char key)
     {
         if (key is '0' or '1') SetRequested(key == '1');
-        else if (road != null && road.Settings.Change(key)) Console.WriteLine(road.Settings);
-    }
-
-    internal static ForceCommand Calculate(double steering, double velocity, double kph, int limit)
-    {
-        // Resolve even the smallest offset outside neutral into distinct
-        // DirectInput units at 10 and 60 km/h, without a force at neutral.
-        double travel = Math.Abs(steering) <= .02 ? 0 : Math.Max(.0005, Math.Abs(steering) - .02);
-        int cap = Math.Clamp(limit, 0, Ceiling);
-        double gain = Math.Max(1, (double)cap / BaseLimit);
-        double center = -Math.Sign(steering) * Math.Ceiling(travel * (600 + 40 * Math.Min(kph, 60)) * gain);
-        double damping = -60 * velocity * gain;
-        int command = (int)Math.Round(Math.Clamp(center + damping, -cap, cap));
-        return new(center, damping, command);
+        else if (road.Settings.Change(key)) Console.WriteLine(road.Settings);
     }
 
     [DllImport("user32.dll")]
@@ -147,7 +133,7 @@ internal sealed class ForceFeedback : IDisposable
     internal void ApplyControls()
     {
         if (controls == null) return;
-        if (road != null) road.Settings = controls.Settings;
+        road.Settings = controls.Settings;
         int request = controls.TakeRequest();
         if (request != 0) SetRequested(request > 0);
     }
@@ -200,11 +186,10 @@ internal sealed class ForceFeedback : IDisposable
         double kph = data.Mps * 3.6;
         double rate = starting ? 0 : (wheel.Steering - angle) * frequency / dt;
         ForceCommand force = starting ? default :
-            road?.Sample(wheel.Steering, rate, data.Mps, data.Stamp, limit, motion, damage, now) ??
-            Calculate(wheel.Steering, rate, kph, limit);
+            road.Sample(wheel.Steering, rate, data.Mps, data.Stamp, limit, motion, damage, now);
         if (!starting)
         {
-            double slide = road == null ? 0 : road.Chassis.Slide * road.Settings.Slide / 100;
+            double slide = road.Chassis.Slide * road.Settings.Slide / 100;
             force = force with { Final = mixer.Mix(force, limit, (double)dt / frequency, slide) };
         }
         try
@@ -220,18 +205,15 @@ internal sealed class ForceFeedback : IDisposable
             lastRenewal = now;
             angle = wheel.Steering;
             Enabled = true;
-            Status = road == null ? "FFB ВКЛ · Classic активен." :
-                road.Chassis.Available ? "FFB ВКЛ · Road активен, движение кузова." :
+            Status = road.Chassis.Available ? "FFB ВКЛ · Road активен, движение кузова." :
                 "FFB ВКЛ · Road активен, скорость и руль.";
             double age = (now - data.Stamp) * 1000.0 / frequency;
             string row = FormattableString.Invariant(
                 $"{DateTime.UtcNow:O},{now},{frequency},{data.Game},{session:X},{data.Trip},{profile:X8},{data.Frame},{kph:F4},{angle:F6},{force.Centering:F3},{force.Damping:F3},{force.Final},{limit},{age:F3},{driverCommand}");
-            if (road?.Chassis is { } c)
-            {
-                row += FormattableString.Invariant($",{(c.Available ? 1 : 0)},{c.Forward:F4},{c.Side:F4},{c.Yaw:F4},{c.LateralG:F4},{c.VerticalG:F4},{c.Contact:F3},{c.Slip:F4},{c.Target:F4},{c.Slide:F4},{motion.Fx},{motion.Fy},{motion.Fz},{motion.Vx},{motion.Vy},{motion.Vz},{motion.AllWheels}");
-                var e = road.Effects;
-                row += FormattableString.Invariant($",{(damage.Valid ? damage.Collision : -1)},{(damage.Valid ? damage.Health : -1):F5},{(damage.Valid ? damage.Tyres : -1)},{e.Hit:F5},{e.Surface:F5},{e.Flat:F5},{e.Pull:F5},{force.Detail}");
-            }
+            var c = road.Chassis;
+            row += FormattableString.Invariant($",{(c.Available ? 1 : 0)},{c.Forward:F4},{c.Side:F4},{c.Yaw:F4},{c.LateralG:F4},{c.VerticalG:F4},{c.Contact:F3},{c.Slip:F4},{c.Target:F4},{c.Slide:F4},{motion.Fx},{motion.Fy},{motion.Fz},{motion.Vx},{motion.Vy},{motion.Vz},{motion.AllWheels}");
+            var e = road.Effects;
+            row += FormattableString.Invariant($",{(damage.Valid ? damage.Collision : -1)},{(damage.Valid ? damage.Health : -1):F5},{(damage.Valid ? damage.Tyres : -1)},{e.Hit:F5},{e.Surface:F5},{e.Flat:F5},{e.Pull:F5},{force.Detail}");
             log.WriteLine(row);
         }
         catch (Exception ex) when (ex is SharpGenException or IOException or InvalidOperationException)
@@ -244,7 +226,7 @@ internal sealed class ForceFeedback : IDisposable
     {
         if (device == null) return;
         previous = default;
-        road?.Reset();
+        road.Reset();
         wheelTime = lastRenewal = lastStart = validSince = 0;
         lastCommand = 0;
         mixer = default;

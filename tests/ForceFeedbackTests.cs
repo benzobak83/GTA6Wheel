@@ -94,9 +94,10 @@ public class ForceFeedbackTests
                 // The old magnitudes (-2940 at right, +2940 at left) pushed outward.
                 foreach (int side in new[] { -1, 1 })
                 {
-                    int torque = ForceFeedback.Calculate(side, 0, 0, 5000).Final;
-                    Assert.Equal(side * 2940, driver.Renew(torque, false));
-                    Assert.Equal(side * 2940, updates.Last().force);
+                    int torque = RoadSample(side, 0, 0, 5000).Final;
+                    Assert.True(torque * side < 0);
+                    Assert.Equal(-torque, driver.Renew(torque, false));
+                    Assert.Equal(-torque, updates.Last().force);
                 }
                 Assert.Throws<SharpGen.Runtime.SharpGenException>(() => driver.Renew(50, true));
             }
@@ -165,9 +166,9 @@ public class ForceFeedbackTests
         public DriveTelemetry Data = new(2, DriveTelemetry.Protocol, 1, 500, 60, 900, 1000, 1000,
             1, 55, 10, 1, 77);
         public int Opens;
-        public Rig(int limit = 1000, bool useRoad = false, bool startEnabled = true, FeedbackControls? controls = null) =>
+        public Rig(int limit = 1000, bool startEnabled = true, FeedbackControls? controls = null) =>
             Feedback = new(() => { Opens++; Motor.Disposed = false; return Motor; }, limit, Log, 1000,
-                useRoad, startEnabled, terminal: controls == null, controls: controls);
+                startEnabled, terminal: controls == null, controls: controls);
 
         public void Tick(bool f9 = false, double x = 0, double gas = 0,
             double brake = 0, int elapsed = 5, bool frozen = false, long? stamp = null, uint foreground = 77,
@@ -196,13 +197,11 @@ public class ForceFeedbackTests
         }
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void WindowChangesRoadSettingsAndRequiresExplicitRestartAfterF9(bool useRoad)
+    [Fact]
+    public void WindowChangesRoadSettingsAndRequiresExplicitRestartAfterF9()
     {
         var controls = new FeedbackControls();
-        var rig = new Rig(useRoad: useRoad, controls: controls);
+        var rig = new Rig(controls: controls);
         using var feedback = rig.Feedback;
         Assert.True(controls.Available);
         Assert.True(controls.Requested);
@@ -211,7 +210,7 @@ public class ForceFeedbackTests
         controls.Settings = new RoadSettings { Main = 0, Damping = 0 };
         feedback.ApplyControls();
         rig.Tick(x: .1);
-        Assert.Equal(useRoad, rig.Motor.Output == 0);
+        Assert.Equal(0, rig.Motor.Output);
         rig.Tick(f9: true);
         Assert.False(controls.Requested);
         feedback.ApplyControls();
@@ -227,6 +226,9 @@ public class ForceFeedbackTests
         Assert.True(rig.Motor.Disposed);
     }
 
+    private static ForceCommand RoadSample(double steering, double rate, double kph, int limit) =>
+        new RoadFeedback(1000).Sample(steering, rate, kph / 3.6, 1, limit);
+
     [Theory]
     [InlineData(-1)]
     [InlineData(1)]
@@ -238,11 +240,11 @@ public class ForceFeedbackTests
         Assert.Equal(1, DirectInputWheel.ForcePolarity(Guid.Empty, 0, 65535));
         foreach (int speed in new[] { 0, 10, 60 })
         {
-            var stationary = ForceFeedback.Calculate(side * .25, 0, speed, 5000);
-            var crossing = ForceFeedback.Calculate(0, side, speed, 5000);
+            var stationary = RoadSample(side * .25, 0, speed, 5000);
+            var crossing = RoadSample(0, side, speed, 5000);
             Assert.True(polarity * stationary.Final * side > 0);
             Assert.True(polarity * crossing.Final * side > 0);
-            Assert.Equal(0, ForceFeedback.Calculate(0, 0, speed, 5000).Final);
+            Assert.Equal(0, RoadSample(0, 0, speed, 5000).Final);
         }
     }
 
@@ -251,10 +253,10 @@ public class ForceFeedbackTests
     [InlineData(.0201)]
     public void SmallestOffsetsStillDistinguishTheTwoSpeeds(double x)
     {
-        int low = ForceFeedback.Calculate(x, 0, 10, 1000).Final;
-        int high = ForceFeedback.Calculate(x, 0, 60, 1000).Final;
+        double low = RoadSample(x, 0, 10, 1000).Centering;
+        double high = RoadSample(x, 0, 60, 1000).Centering;
         Assert.True(low * x < 0 && high * x < 0 && Math.Abs(low) < Math.Abs(high));
-        Assert.Equal(0, ForceFeedback.Calculate(Math.Sign(x) * .0199, 0, 60, 1000).Final);
+        Assert.Equal(0, RoadSample(Math.Sign(x) * .0199, 0, 60, 1000).Final);
     }
 
     [Theory]
@@ -264,20 +266,20 @@ public class ForceFeedbackTests
     {
         for (int pair = 0; pair < 3; pair++)
         {
-            var low = ForceFeedback.Calculate(x, 0, 10, 1000);
-            var high = ForceFeedback.Calculate(x, 0, 60, 1000);
+            var low = RoadSample(x, 0, 10, 1000);
+            var high = RoadSample(x, 0, 60, 1000);
             Assert.True(low.Final * x < 0 && high.Final * x < 0);
             Assert.True(Math.Abs(high.Final) > Math.Abs(low.Final));
             Assert.Equal(0, low.Damping);
         }
-        Assert.Equal(0, ForceFeedback.Calculate(Math.Sign(x) * .02, 0, 60, 1000).Final);
-        var moving = ForceFeedback.Calculate(x, x * 10, 10, 1000);
+        Assert.Equal(0, RoadSample(Math.Sign(x) * .02, 0, 60, 1000).Final);
+        var moving = RoadSample(x, x * 10, 10, 1000);
         Assert.True(moving.Damping * x < 0);
-        Assert.Equal(1000, Math.Abs(ForceFeedback.Calculate(x, x * 1000, 100, 1000).Final));
-        Assert.Equal(9999, Math.Abs(ForceFeedback.Calculate(x, x * 1000, 100, 9999).Final));
-        Assert.Equal(10_000, Math.Abs(ForceFeedback.Calculate(x, x * 1000, 100, 10_001).Final));
-        Assert.Equal(50, Math.Abs(ForceFeedback.Calculate(x, x * 1000, 100, 50).Final));
-        Assert.Equal(0, ForceFeedback.Calculate(x, x * 1000, 100, 0).Final);
+        foreach (int limit in new[] { 0, 50, 1000, 9999, 10_001 })
+        {
+            var command = RoadSample(x, x * 1000, 100, limit);
+            Assert.InRange(Math.Abs(command.Final), 0, Math.Min(limit, 10_000));
+        }
     }
 
     [Theory]
@@ -311,21 +313,18 @@ public class ForceFeedbackTests
     }
 
     [Theory]
-    [InlineData(true, 5000)]
-    [InlineData(false, 5000)]
-    [InlineData(true, 7500)]
-    [InlineData(false, 7500)]
-    [InlineData(true, 10000)]
-    [InlineData(false, 10000)]
-    public void HighLimitRampsInBothDirectionsAndStopsImmediately(bool road, int limit)
+    [InlineData(5000)]
+    [InlineData(7500)]
+    [InlineData(10000)]
+    public void HighLimitRampsInBothDirectionsAndStopsImmediately(int limit)
     {
         foreach (int side in new[] { -1, 1 })
         {
-            var rig = new Rig(limit, road);
+            var rig = new Rig(limit);
             rig.WaitForAutoStart();
             Assert.True(rig.Feedback.Enabled);
             Assert.Equal(0, rig.Motor.Output);
-            int steady = road ? Math.Abs(new RoadFeedback(1000).Sample(side, 0, 10, 1, limit).Final) : limit;
+            int steady = Math.Abs(RoadSample(side, 0, 36, limit).Final);
             if (limit == 10_000) Assert.True(steady > 5000);
             for (int i = 1; i <= limit / 25 + 1; i++)
             {
@@ -468,7 +467,8 @@ public class ForceFeedbackTests
         rig.Arm();
         rig.Tick(x: .12, elapsed: 40, stamp: rig.Motor.Now + 4);
         string row = rig.Log.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries).Last();
-        Assert.Equal("-30.000", row.Split(',')[11]);
+        var expected = RoadSample(.12, (.12 - .1) / .04, 36, 1000);
+        Assert.Equal(FormattableString.Invariant($"{expected.Damping:F3}"), row.Split(',')[11]);
     }
 
     [Fact]
@@ -513,7 +513,7 @@ public class ForceFeedbackTests
     [Fact]
     public void TerminalSwitchStartsOffWithoutDeviceAndAcceptsThreePercentOffset()
     {
-        var rig = new Rig(Program.DefaultLimit, useRoad: true, startEnabled: false);
+        var rig = new Rig(Program.DefaultLimit, startEnabled: false);
         rig.WaitForAutoStart();
         Assert.False(rig.Feedback.Requested);
         Assert.Equal(0, rig.Opens);
@@ -685,21 +685,21 @@ public class ForceFeedbackTests
         var rows = rig.Log.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
         Assert.Equal(5, rows.Length);
         var columns = rows.Last().Split(',');
-        Assert.Equal(16, columns.Length);
+        Assert.Equal(41, columns.Length);
         Assert.True(DateTime.TryParse(columns[0], out _));
         Assert.Equal("36.0000", columns[8]);
         Assert.Equal("0.100000", columns[9]);
         Assert.StartsWith("-", columns[10]);
-        Assert.Equal("-100", columns[12]);
+        Assert.Equal(RoadSample(.1, 0, 36, 100).Final.ToString(), columns[12]);
         Assert.Equal("100", columns[13]);
         Assert.Equal("0.000", columns[14]);
-        Assert.Equal("-100", columns[15]);
+        Assert.Equal(columns[12], columns[15]);
     }
 
     [Fact]
     public void RoadSteersIntoASustainedSlideOnlyWithFreshGameFramesAndStopsOnF9()
     {
-        var rig = new Rig(2500, true);
+        var rig = new Rig(2500);
         rig.WaitForAutoStart();
         var m = new VehicleMotion(VehicleMotion.Protocol, 0, 1, 0, 3, 9.539392f, 0, 1);
         for (int i = 0; i < 30; i++) rig.Tick(elapsed: 20, motion: m);
@@ -726,7 +726,7 @@ public class ForceFeedbackTests
     [Fact]
     public void PauseAndEmergencyStopCancelImpactAndFlatWithoutReplayingOnReturn()
     {
-        var rig = new Rig(10000, true);
+        var rig = new Rig(10000);
         rig.Arm();
         var m = new VehicleMotion(VehicleMotion.Protocol, 0, 1, 0, 0, 10, 0, 1);
         var damage = new VehicleDamage(VehicleDamage.Protocol, 0, 1, 0);

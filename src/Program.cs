@@ -14,11 +14,10 @@ internal static class Program
             Demo(Console.Out);
             return 0;
         }
-        bool road = args is ["--ffb"] or ["--ffb-road"];
-        bool withForce = road || args is ["--ffb-classic"];
+        bool withForce = args is ["--ffb"] or ["--ffb-road"];
         if (!withForce && args is not ([] or ["--diagnose"] or ["--calibrate"] or ["--axes"] or ["--bridge"] or ["--drive"]))
         {
-            Console.Error.WriteLine("Запуск без параметров или с одним из --diagnose, --axes, --calibrate, --demo, --bridge, --drive, --ffb, --ffb-road, --ffb-classic.");
+            Console.Error.WriteLine("Запуск без параметров или с одним из --diagnose, --axes, --calibrate, --demo, --bridge, --drive, --ffb, --ffb-road.");
             return 2;
         }
 
@@ -42,12 +41,12 @@ internal static class Program
             {
                 var validated = store.Load(current);
                 using var bridge = new DriveBridge(validated, drive: args[0] != "--bridge", buttons: () => wheel.Buttons);
-                if (road) Console.WriteLine("FFB Road · заносы, неровности, удары и повреждения.");
+                if (withForce) Console.WriteLine("FFB Road · заносы, неровности, удары и повреждения.");
                 bool interactive = withForce && !Console.IsInputRedirected && !Console.IsOutputRedirected;
                 int limit = interactive ? ChooseLimit(Prompt) : 0;
                 var read = wheel.StartPolling();
                 if (!interactive) bridge.Run(read);
-                else RunFeedback(bridge, wheel, validated.Profile, read, limit, Path.GetDirectoryName(store.FilePath)!, road);
+                else RunFeedback(bridge, wheel, validated.Profile, read, limit, Path.GetDirectoryName(store.FilePath)!);
                 return 0;
             }
             Calibration? calibration = null;
@@ -127,7 +126,7 @@ internal static class Program
     }
 
     internal static void RunFeedback(DriveBridge bridge, DirectInputWheel wheel, Profile profile,
-        Func<int[]> read, int limit, string directory, bool road, WaitHandle? stop = null,
+        Func<int[]> read, int limit, string directory, WaitHandle? stop = null,
         Action<string>? report = null, FeedbackControls? controls = null)
     {
         StreamWriter? log = null;
@@ -135,25 +134,21 @@ internal static class Program
         string? feedbackError = null;
         try
         {
-            string prefix = road ? "force-road" : "force";
-            string path = Path.Combine(directory, $"{prefix}-{DateTime.UtcNow:yyyyMMdd-HHmmss-fffffff}.csv");
+            string path = Path.Combine(directory, $"force-road-{DateTime.UtcNow:yyyyMMdd-HHmmss-fffffff}.csv");
             log = new StreamWriter(new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read));
             log.WriteLine("utc,qpc,hz,game,bridge,trip,profile,frame,kmh,steering,centering,damping,command,limit,ageMs,driverCommand" +
-                (road ? ",motion,forwardMps,sideMps,yawRadSec,lateralG,verticalG,contact,slipRad,target,slide,fx,fy,fz,vx,vy,vz,allWheels,collision,bodyHealth,tyres,hit,surface,flat,pull,detail" : ""));
+                ",motion,forwardMps,sideMps,yawRadSec,lateralG,verticalG,contact,slipRad,target,slide,fx,fy,fz,vx,vy,vz,allWheels,collision,bodyHealth,tyres,hit,surface,flat,pull,detail");
             log.Flush();
             int selected = limit == 0 ? DefaultLimit : limit;
             if (stop is null)
             {
                 Console.WriteLine($"В терминале без Enter   1 — ВКЛ {selected / 100}%   |   0 — ВЫКЛ   |   F9 — экстренная остановка в игре.");
-                if (road)
-                {
-                    Console.WriteLine("Клавиши Road в терминале · каждое нажатие меняет уровень 100 → 75 → 50 → 25 → 0 → 100%.");
-                    Console.WriteLine(new RoadSettings());
-                }
+                Console.WriteLine("Клавиши Road в терминале · каждое нажатие меняет уровень 100 → 75 → 50 → 25 → 0 → 100%.");
+                Console.WriteLine(new RoadSettings());
             }
             Console.WriteLine($"Журнал {path}");
             feedback = new ForceFeedback(() => wheel.OpenForce(profile), selected, log,
-                Stopwatch.Frequency, road, startEnabled: limit > 0, terminal: stop is null, controls: controls);
+                Stopwatch.Frequency, startEnabled: limit > 0, terminal: stop is null, controls: controls);
         }
         catch (Exception ex) when (ex is SharpGenException or IOException or UnauthorizedAccessException or InvalidOperationException)
         {

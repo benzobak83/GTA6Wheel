@@ -24,11 +24,14 @@ internal sealed class MainForm : Form
     private Webcam? camera;
     private readonly Label profile = new() { AutoSize = true };
     private readonly Label status = new() { AutoSize = true, MaximumSize = new Size(570, 0) };
-    private readonly ComboBox mode = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 195 };
+    private readonly CheckBox useRoad = new()
+    {
+        Text = "FFB Road", AutoSize = true, Checked = true, Margin = new Padding(3, 5, 18, 3)
+    };
     private readonly NumericUpDown strength = new()
     {
         Minimum = 1, Maximum = ForceFeedback.Ceiling / 100, Value = Program.DefaultLimit / 100,
-        Width = 62, Enabled = false
+        Width = 62
     };
     private readonly System.Windows.Forms.Timer updates = new() { Interval = 200 };
     private CancellationTokenSource? driving;
@@ -63,7 +66,7 @@ internal sealed class MainForm : Form
             });
         }
         var effects = RoadPanel();
-        content.Controls.Add(Section("Заезд", Row(TextLabel("Режим"), mode, TextLabel("Сила, %"), strength),
+        content.Controls.Add(Section("Заезд", Row(useRoad, TextLabel("Сила, %"), strength),
             effects, forceHint, Row(start, stop, toggleForce), status));
         content.Controls.Add(Section("Плагин Vodka",
             TextLabel("Для установки или удаления закройте игру и выберите папку Vodka."),
@@ -83,16 +86,11 @@ internal sealed class MainForm : Form
         Controls.Add(content);
         Controls.Add(header);
 
-        mode.AccessibleName = "Режим заезда";
         strength.AccessibleName = "Сила FFB в процентах";
-        mode.Items.AddRange(["Без усилия", "FFB Classic", "FFB Road"]);
-        mode.SelectedIndexChanged += (_, _) =>
+        useRoad.CheckedChanged += (_, _) =>
         {
-            strength.Enabled = mode.SelectedIndex > 0;
-            effects.Visible = mode.SelectedIndex == 2;
-            forceHint.Visible = mode.SelectedIndex > 0;
+            strength.Enabled = effects.Visible = forceHint.Visible = useRoad.Checked;
         };
-        mode.SelectedIndex = 0;
         toggleForce.Click += (_, _) =>
         {
             if (feedback is { Available: true } controls)
@@ -207,8 +205,8 @@ internal sealed class MainForm : Form
     private void SetBusy(bool value)
     {
         busy = value;
-        start.Enabled = check.Enabled = calibrate.Enabled = install.Enabled = remove.Enabled = mode.Enabled = !value;
-        strength.Enabled = !value && mode.SelectedIndex > 0;
+        start.Enabled = check.Enabled = calibrate.Enabled = install.Enabled = remove.Enabled = useRoad.Enabled = !value;
+        strength.Enabled = !value && useRoad.Checked;
         setupLook.Enabled = !value;
         useLook.Enabled = !value && Webcam.Calibrated;
     }
@@ -290,9 +288,8 @@ internal sealed class MainForm : Form
             if (!File.Exists(ProfilePath)) return;
         }
 
-        int selectedMode = mode.SelectedIndex;
         int limit = (int)strength.Value * 100;
-        feedback = selectedMode == 0 ? null : new FeedbackControls { Settings = roadSettings.Copy() };
+        feedback = useRoad.Checked ? new FeedbackControls { Settings = roadSettings.Copy() } : null;
         nint window = Handle;
         using var cancel = new CancellationTokenSource();
         driving = cancel;
@@ -315,9 +312,9 @@ internal sealed class MainForm : Form
                 var read = wheel.StartPolling();
                 void Report(string message) => Interlocked.Exchange(ref latestReading, message);
                 Report("Передатчик запущен. Войдите в сюжет и отпустите педали в машине.");
-                if (selectedMode == 0) bridge.Run(read, null, cancel.Token.WaitHandle, Report);
+                if (feedback == null) bridge.Run(read, null, cancel.Token.WaitHandle, Report);
                 else Program.RunFeedback(bridge, wheel, calibration.Profile, read, limit, directory,
-                    road: selectedMode == 2, stop: cancel.Token.WaitHandle, report: Report, controls: feedback);
+                    stop: cancel.Token.WaitHandle, report: Report, controls: feedback);
             });
             status.Text = "Управление остановлено.";
         }

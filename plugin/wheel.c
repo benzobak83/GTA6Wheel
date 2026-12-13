@@ -10,7 +10,7 @@
 #include "wheel_pad.h"
 
 #define VIEW(s) (vise_str_view_t){s, sizeof(s)-1}
-#define VERSION_STRING "0.9.0"
+#define VERSION_STRING "0.9.1"
 #define BRIDGE "Local\\GTA6Wheel.S2.v1"
 #define TELEMETRY "Local\\GTA6Wheel.S3.v1"
 #define STEERING 0x74D5E091
