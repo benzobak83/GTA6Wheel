@@ -1,3 +1,4 @@
+using static GTA6Wheel.UiLanguage;
 namespace GTA6Wheel.Launcher;
 
 internal sealed class CalibrationForm(DirectInputWheel wheel, ProfileStore store) : Form
@@ -13,7 +14,7 @@ internal sealed class CalibrationForm(DirectInputWheel wheel, ProfileStore store
     protected override void OnLoad(EventArgs e)
     {
         base.OnLoad(e);
-        Text = "Калибровка руля";
+        Text = Localize("Калибровка руля");
         Font = new Font("Segoe UI", 10);
         AutoScaleMode = AutoScaleMode.Font;
         StartPosition = FormStartPosition.CenterParent;
@@ -26,7 +27,7 @@ internal sealed class CalibrationForm(DirectInputWheel wheel, ProfileStore store
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        var cancel = new Button { Text = "Отмена", AutoSize = true, DialogResult = DialogResult.Cancel };
+        var cancel = new Button { Text = Localize("Отмена"), AutoSize = true, DialogResult = DialogResult.Cancel };
         var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.RightToLeft };
         actions.Controls.AddRange([next, cancel]);
         layout.Controls.Add(stage, 0, 0);
@@ -35,7 +36,7 @@ internal sealed class CalibrationForm(DirectInputWheel wheel, ProfileStore store
         layout.Controls.Add(actions, 0, 3);
         Controls.Add(layout);
 
-        degrees.AccessibleName = "Угол поворота руля в градусах";
+        degrees.AccessibleName = Localize("Угол поворота руля в градусах");
         try { degrees.Value = store.Load(wheel.Configuration).Profile.Degrees; }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
         {
@@ -53,17 +54,17 @@ internal sealed class CalibrationForm(DirectInputWheel wheel, ProfileStore store
         degrees.Visible = step == -1;
         stage.Text = step switch
         {
-            -1 => "Угол поворота",
-            _ when step == count => "Проверка завершена",
-            _ => $"Замер {step + 1} из {count}"
+            -1 => Localize("Угол поворота"),
+            _ when step == count => Localize("Проверка завершена"),
+            _ => LocalizeFormat($"Замер {step + 1} из {count}")
         };
         instruction.Text = step switch
         {
-            -1 => "Укажите полный угол поворота в градусах из панели драйвера руля.",
-            _ when step == count => replace ? "Заменить существующий профиль?" : "Сохранить профиль руля и педалей?",
-            _ => Program.CalibrationSteps[step]
+            -1 => Localize("Укажите полный угол поворота в градусах из панели драйвера руля."),
+            _ when step == count => replace ? Localize("Заменить существующий профиль?") : Localize("Сохранить профиль руля и педалей?"),
+            _ => Localize(Program.CalibrationSteps[step])
         };
-        next.Text = step == count ? "Сохранить" : step == -1 ? "Далее" : "Записать замер";
+        next.Text = step == count ? Localize("Сохранить") : step == -1 ? Localize("Далее") : Localize("Записать замер");
     }
 
     private void Advance()
@@ -90,7 +91,7 @@ internal sealed class CalibrationForm(DirectInputWheel wheel, ProfileStore store
         }
         catch (InvalidDataException ex)
         {
-            MessageBox.Show(this, ex.Message + "\nПовторите замеры.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, ex.Message + Localize("\nПовторите замеры."), Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             samples.Clear();
             step = 0;
             ShowStep();

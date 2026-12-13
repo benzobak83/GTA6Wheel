@@ -1,3 +1,4 @@
+using static GTA6Wheel.UiLanguage;
 namespace GTA6Wheel;
 
 // Percentages of the tuned response, independent of the overall motor limit.
@@ -24,7 +25,7 @@ internal sealed class RoadSettings
     }
 
     public override string ToString() =>
-        $"M возврат {Main}% · D сопротивление {Damping}% · B слабые силы {Boost}% · S занос {Slide}% · V вибрации {Vibration}% · I удары {Impact}%";
+        LocalizeFormat($"M возврат {Main}% · D сопротивление {Damping}% · B слабые силы {Boost}% · S занос {Slide}% · V вибрации {Vibration}% · I удары {Impact}%");
 }
 
 // Observe game frames once, then evaluate the short responses on the wheel clock.

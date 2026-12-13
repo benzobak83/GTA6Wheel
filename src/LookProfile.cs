@@ -1,3 +1,4 @@
+using static GTA6Wheel.UiLanguage;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -18,21 +19,12 @@ internal static class LookProfile
 
     private static JsonObject? Read(string path)
     {
-        bool import = !File.Exists(path) && Path.GetFileName(path) == "look-pose-v1.json";
-        if (import) path = Path.Combine(Path.GetDirectoryName(path)!, "look-v1.json");
-        if (!File.Exists(path)) return null;
         try
         {
-            if (JsonNode.Parse(File.ReadAllText(path)) is not JsonObject data ||
-                data["points"] is not JsonArray { Count: 9 } points ||
-                !points.All(row => row is JsonArray { Count: 4 } values &&
-                    values.All(v => v is JsonValue n && n.TryGetValue<double>(out var d) && double.IsFinite(d)))) return null;
-            if (import)
-            {
-                data = new JsonObject { ["points"] = points.DeepClone() };
-                foreach (var (key, option) in Options) data[key] = option.Initial;
-            }
-            if (!data.ContainsKey("gazeHorizontal")) data["gazeHorizontal"] = Options["gazeHorizontal"].Initial;
+            var data = File.Exists(path) ? JsonNode.Parse(File.ReadAllText(path)) as JsonObject : new JsonObject();
+            if (data == null) return null;
+            foreach (var (key, option) in Options)
+                if (!data.ContainsKey(key)) data[key] = option.Initial;
             return Options.Keys.All(k => data[k] is JsonValue n && n.TryGetValue<int>(out _)) ? data : null;
         }
         catch (JsonException) { return null; }
@@ -48,9 +40,10 @@ internal static class LookProfile
 
     internal static void Save(string path, IReadOnlyDictionary<string, int> values)
     {
-        var data = Read(path) ?? throw new InvalidDataException("Сначала пройдите калибровку взгляда.");
+        var data = Read(path) ?? throw new InvalidDataException(Localize("Откройте предпросмотр и сохраните параметры обзора."));
         foreach (var (key, option) in Options)
             data[key] = Math.Clamp(values[key], option.Min, option.Max);
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
         var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {

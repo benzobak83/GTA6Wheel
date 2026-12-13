@@ -1,10 +1,11 @@
+using static GTA6Wheel.UiLanguage;
 namespace GTA6Wheel.Launcher;
 
 internal sealed class BindingsForm : Form
 {
-    private readonly ListBox actions = new() { Dock = DockStyle.Fill, IntegralHeight = false, AccessibleName = "Действия" };
+    private readonly ListBox actions = new() { Dock = DockStyle.Fill, IntegralHeight = false, AccessibleName = Localize("Действия") };
     private readonly Label hint = new() { Dock = DockStyle.Fill };
-    private readonly CheckBox invert = new() { Text = "Инвертировать усилие FFB", AutoSize = true };
+    private readonly CheckBox invert = new() { Text = Localize("Инвертировать усилие FFB"), AutoSize = true };
     private readonly System.Windows.Forms.Timer scan = new() { Interval = 35 };
     private readonly int[] mapping;
     internal WheelSettings Settings => new(mapping, invert.Checked);
@@ -13,7 +14,7 @@ internal sealed class BindingsForm : Form
     {
         mapping = (int[])settings.Mapping.Clone();
         invert.Checked = settings.InvertForce;
-        Text = "Кнопки и FFB";
+        Text = Localize("Кнопки и FFB");
         Font = new Font("Segoe UI", 10);
         StartPosition = FormStartPosition.CenterParent;
         MinimumSize = new Size(480, 420);
@@ -24,14 +25,14 @@ internal sealed class BindingsForm : Form
         panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 51));
         panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        var clear = new Button { Text = "Снять", AutoSize = true };
-        var reset = new Button { Text = "Сбросить", AutoSize = true };
-        var save = new Button { Text = "Сохранить", AutoSize = true, DialogResult = DialogResult.OK };
-        var cancel = new Button { Text = "Отмена", AutoSize = true, DialogResult = DialogResult.Cancel };
+        var clear = new Button { Text = Localize("Снять"), AutoSize = true };
+        var reset = new Button { Text = Localize("Сбросить"), AutoSize = true };
+        var save = new Button { Text = Localize("Сохранить"), AutoSize = true, DialogResult = DialogResult.OK };
+        var cancel = new Button { Text = Localize("Отмена"), AutoSize = true, DialogResult = DialogResult.Cancel };
         var row = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill };
         row.Controls.AddRange([clear, reset, save, cancel]);
         panel.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(440, 0),
-            Text = "Выберите действие и нажмите кнопку на руле. Повторное назначение переносит кнопку. Крестовина POV работает автоматически." });
+            Text = Localize("Выберите действие и нажмите кнопку на руле. Повторное назначение переносит кнопку. Крестовина POV работает автоматически.") });
         panel.Controls.Add(actions);
         panel.Controls.Add(hint);
         panel.Controls.Add(invert);
@@ -58,7 +59,7 @@ internal sealed class BindingsForm : Form
         // Observe rising edges only. A held button never overwrites the next row.
         var read = wheel.StartPolling();
         var last = (bool[])wheel.RawButtons.Clone();
-        hint.Text = "Ожидание нажатия. В этом окне усилие выключено.";
+        hint.Text = Localize("Ожидание нажатия. В этом окне усилие выключено.");
         scan.Tick += (_, _) =>
         {
             try
@@ -72,7 +73,7 @@ internal sealed class BindingsForm : Form
                     int old = Array.IndexOf(mapping, i + 1);
                     if (old >= 0) mapping[old] = 0;
                     mapping[action] = i + 1;
-                    hint.Text = $"Кнопка {i + 1} → {WheelButtons.Actions[action]}";
+                    hint.Text = LocalizeFormat($"Кнопка {i + 1} → {Localize(WheelButtons.Actions[action])}");
                     RefreshList(action);
                     break;
                 }
@@ -94,7 +95,7 @@ internal sealed class BindingsForm : Form
         int top = actions.TopIndex;
         actions.Items.Clear();
         for (int i = 0; i < mapping.Length; i++)
-            actions.Items.Add($"{WheelButtons.Actions[i]}    —    {(mapping[i] == 0 ? "не назначено" : $"кнопка {mapping[i]}")}");
+            actions.Items.Add($"{Localize(WheelButtons.Actions[i])}    —    {(mapping[i] == 0 ? Localize("не назначено") : LocalizeFormat($"кнопка {mapping[i]}"))}");
         actions.SelectedIndex = selected;
         if (top >= 0) actions.TopIndex = top;
         actions.EndUpdate();

@@ -1,3 +1,4 @@
+using static GTA6Wheel.UiLanguage;
 using System.Runtime.InteropServices;
 using Vortice.DirectInput;
 
@@ -38,20 +39,20 @@ internal sealed class ForceDevice : IForceDevice
 
     internal ForceDevice(IDirectInputDevice8 wheel, nint console, int polarity)
     {
-        if (polarity is not (-1 or 1)) throw new InvalidOperationException("Не определено направление усилия.");
+        if (polarity is not (-1 or 1)) throw new InvalidOperationException(Localize("Не определено направление усилия."));
         this.polarity = polarity;
         this.wheel = wheel;
         this.console = console;
         window = CreateWindowExW(0, "STATIC", "GTA6Wheel FFB", 0x80000000, 0, 0, 0, 0,
             0, 0, GetModuleHandleW(null), 0);
-        if (window == 0) throw new IOException($"Не удалось создать окно FFB ({Marshal.GetLastWin32Error()}).");
+        if (window == 0) throw new IOException(LocalizeFormat($"Не удалось создать окно FFB ({Marshal.GetLastWin32Error()})."));
         try
         {
             wheel.Unacquire().CheckError();
             wheel.SetCooperativeLevel(window, CooperativeLevel.Exclusive | CooperativeLevel.Background).CheckError();
             wheel.Acquire().CheckError();
             wheel.CreateEffect(EffectGuid.ConstantForce, parameters, out effect).CheckError();
-            if (effect == null) throw new IOException("ConstantForce недоступен.");
+            if (effect == null) throw new IOException(Localize("ConstantForce недоступен."));
         }
         catch
         {
@@ -69,18 +70,18 @@ internal sealed class ForceDevice : IForceDevice
             const ForceFeedbackState off = ForceFeedbackState.SafetySwitchOff | ForceFeedbackState.ActuatorsOff |
                 ForceFeedbackState.PowerOff | ForceFeedbackState.Paused | ForceFeedbackState.DeviceLost;
             return (state & off) == 0 ? $"DirectInput — {state}" :
-                $"DirectInput — {state}. Драйвер сообщает об отключении FFB. Проверьте тест сил в панели драйвера руля.";
+                LocalizeFormat($"DirectInput — {state}. Драйвер сообщает об отключении FFB. Проверьте тест сил в панели драйвера руля.");
         }
         catch (SharpGen.Runtime.SharpGenException)
         {
-            return "Состояние FFB в драйвере недоступно.";
+            return Localize("Состояние FFB в драйвере недоступно.");
         }
     }
 
     public int Renew(int command, bool restart)
     {
         if (effect == null || command < -Ceiling || command > Ceiling)
-            throw new InvalidOperationException("Недоступный эффект или недопустимая сила.");
+            throw new InvalidOperationException(Localize("Недоступный эффект или недопустимая сила."));
         parameters.Gain = command == 0 ? 0 : 10_000;
         int magnitude = polarity * command;
         ((ConstantForce)parameters.Parameters).Magnitude = magnitude;
@@ -97,7 +98,7 @@ internal sealed class ForceDevice : IForceDevice
     {
         const uint noRepeat = 0x4000, f9 = 0x78;
         if (!RegisterHotKey(window, StopKeyId, noRepeat, f9))
-            throw new IOException($"Не удалось зарегистрировать F9 ({Marshal.GetLastWin32Error()}).");
+            throw new IOException(LocalizeFormat($"Не удалось зарегистрировать F9 ({Marshal.GetLastWin32Error()})."));
         stopKeyRegistered = true;
     }
 
@@ -109,7 +110,7 @@ internal sealed class ForceDevice : IForceDevice
             if (stopKeyRegistered)
             {
                 if (!UnregisterHotKey(window, StopKeyId))
-                    throw new IOException($"Не удалось освободить F9 ({Marshal.GetLastWin32Error()}).");
+                    throw new IOException(LocalizeFormat($"Не удалось освободить F9 ({Marshal.GetLastWin32Error()})."));
                 stopKeyRegistered = false;
             }
         }

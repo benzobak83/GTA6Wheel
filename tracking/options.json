@@ -1,9 +1,11 @@
 {
-  "head":   {"label":"Усиление головы, %", "initial":300, "min":0,  "max":600},
-  "eyes":   {"label":"Доворот глазами, °", "initial":16,  "min":0,  "max":40},
+  "head":   {"label":"Поворот головы, %", "initial":300, "min":0,  "max":600},
+  "pitchGain": {"label":"Наклон головы, %", "initial":18, "min":0, "max":400},
+  "gaze":   {"label":"Доворот глазами, °", "initial":0, "min":0, "max":10},
   "gazeHorizontal": {"label":"Глаза только по горизонтали", "initial":1, "min":0, "max":1},
-  "yaw":    {"label":"По горизонтали, °",  "initial":85,  "min":30, "max":110},
-  "pitch":  {"label":"По вертикали, °",    "initial":25,  "min":0,  "max":45},
+  "yaw":    {"label":"По горизонтали, °",  "initial":110,  "min":30, "max":110},
+  "horizontal": {"label":"Только по горизонтали", "initial":0, "min":0, "max":1},
+  "pitch":  {"label":"По вертикали, °",    "initial":33,  "min":0,  "max":45},
   "dead":   {"label":"Зона покоя, °",      "initial":2,   "min":0,  "max":8},
-  "smooth": {"label":"Сглаживание, мс",    "initial":65,  "min":15, "max":300}
+  "smooth": {"label":"Сглаживание, мс",    "initial":81,  "min":15, "max":300}
 }

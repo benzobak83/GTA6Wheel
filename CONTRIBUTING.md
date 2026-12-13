@@ -1,6 +1,8 @@
-# Разработка
+﻿# Development
 
-Рабочая среда — Windows x64, .NET SDK 8 x64 и Zig 0.15.2. Укажите путь к Zig через переменную `ZIG_EXE` или добавьте его в PATH. Команды выполняются из корня репозитория.
+[Русский](CONTRIBUTING.ru.md)
+
+Use Windows x64, the .NET 8 x64 SDK, and Zig 0.15.2. Set `ZIG_EXE` to the full path of Zig or add it to PATH. Run the commands from the repository root.
 
 ```powershell
 dotnet build launcher -c Release
@@ -8,28 +10,45 @@ dotnet test tests -c Release
 ./plugin/test.ps1
 ```
 
-`plugin/test.ps1` собирает ASI, запускает имитатор VISE и проверяет обмен с .NET. Руль, игру и Vodka можно оставить отключёнными. Для проверки реального руля и игры используйте [протоколы приёмки](docs/manual.ru.md).
+`plugin/test.ps1` builds the ASI, runs a VISE simulator, and checks interop with .NET. It requires no wheel, game, or Vodka instance. For hardware and in-game acceptance, follow the [test protocols](docs/manual.en.md).
 
-Для тестов обзора установите Python 3.12 x64 с поддержкой Tk. Следующие команды готовят локальную среду и запускают тесты с имитацией камеры.
+To test Head Look, install Python 3.12 x64 with Tk. Set up the environment and run the simulated-camera tests.
 
 ```powershell
 ./Start-EyeTrack.cmd --install-only
 ./.tracking/Scripts/python.exe -m unittest discover -s tracking
 ```
 
-## Архив для релиза
+## Localization
+
+Keep Russian text and its English translation in sync. The app and tracker share `tracking/english.json`, with Russian text as the key. Preserve the argument indexes and format specifiers when translating formatted messages. After changing a UI label, check the text at the default window size in both languages and keep the README and manual in sync.
+
+## Release archive
 
 ```powershell
 ./scripts/package-release.ps1
 ```
 
-Скрипт собирает плагин и автономное приложение для Windows x64, затем создаёт ZIP и файл SHA-256 в `artifacts\`. Для первого восстановления пакетов и получения уведомлений .NET нужен интернет. Распакуйте архив в чистую папку перед проверкой. Сравнить контрольную сумму можно командой `Get-FileHash <путь-к-архиву>`.
+The script builds the plugin and standalone Windows x64 launcher and produces a ZIP and SHA-256 file in `artifacts\`. The initial package restore and .NET notice downloads need internet access. Extract into a clean folder and check the archive with `Get-FileHash <archive-path>`.
 
-## Подготовка выпуска на GitHub
+## Testing and installing local plugin changes
 
-1. Сверьте номер версии в `launcher/GTA6Wheel.Launcher.csproj`, `src/DriveBridge.cs` и `plugin/wheel.c`. Обновите имя архива в README и описание выпуска в CHANGELOG.
-2. Запустите **Actions → Windows build and tests → Run workflow** для нужной ветки. При отправке тега вида `v0.10.0-preview` та же сборка выполняется автоматически.
-3. Скачайте артефакт **GTA6Wheel-win-x64**. Внутри лежат архив приложения и его контрольная сумма. Проверьте запуск через `Start.cmd` после распаковки и наличие раздела **Обзор глазами и головой**.
-4. При создании предварительного выпуска в **Releases** приложите оба файла из артефакта. Укажите совместимые версии игры и Vodka, модель руля и USB ID камеры.
+After changes to `plugin/wheel.c`, rebuild the ASI, install it into the saved Vodka folder, and verify that the installed binary and `plugin/bin/GTA6Wheel.asi` have the same SHA-256.
 
-В отчёте об ошибке укажите версии GTA6Wheel, Vodka и игры, модель руля, тип подключения педалей, шаги воспроизведения и относящиеся к сбою строки журнала.
+```powershell
+./plugin/build.ps1
+$vodkaRoot = Get-Content "$env:LOCALAPPDATA/GTA6Wheel/vodka-path.txt" -Raw
+./plugin/install.ps1 -VodkaRoot $vodkaRoot
+Get-FileHash plugin/bin/GTA6Wheel.asi, "$vodkaRoot/plugins/GTA6Wheel.asi"
+```
+
+Close Vodka if installation fails because a file is locked. The installer refuses an invalid receipt or a disabled or manually modified plugin. Investigate the existing installation before making changes.
+
+## GitHub release
+
+1. Check the version in `launcher/GTA6Wheel.Launcher.csproj`, `src/DriveBridge.cs`, and `plugin/wheel.c`. Update the archive name in both READMEs and record the changes in both changelogs.
+2. Run **Actions → Windows build and tests → Run workflow** on the required branch. Pushing a tag like `v0.10.0-preview` starts the same workflow.
+3. Download **GTA6Wheel-win-x64**, which contains the ZIP and its checksum. Extract it and verify that **Start.cmd**, the language control, and Head Look work.
+4. Attach both files to the GitHub prerelease. List the compatible game and Vodka versions, the tested wheel model, and the camera USB ID.
+
+When reporting a problem, include GTA6Wheel, Vodka, and game versions, your wheel model and pedal connection, steps to reproduce, and the relevant log lines.

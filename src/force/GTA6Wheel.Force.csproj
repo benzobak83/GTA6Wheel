@@ -9,6 +9,8 @@
     <Compile Include="../ForceDevice.cs" />
     <PackageReference Include="Vortice.DirectInput" Version="3.8.3" />
     <InternalsVisibleTo Include="GTA6Wheel" />
+    <InternalsVisibleTo Include="GTA6Wheel.Launcher" />
     <InternalsVisibleTo Include="GTA6Wheel.Tests" />
+    <EmbeddedResource Include="../../tracking/english.json" LogicalName="tracking.english.json" />
   </ItemGroup>
 </Project>

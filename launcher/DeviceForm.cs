@@ -1,3 +1,4 @@
+using static GTA6Wheel.UiLanguage;
 using Vortice.DirectInput;
 
 namespace GTA6Wheel.Launcher;
@@ -9,10 +10,10 @@ internal sealed class DeviceForm : Form
         public override string ToString() => Title;
     }
 
-    private readonly ComboBox wheel = Selector("Руль");
-    private readonly ComboBox pedals = Selector("Педали");
+    private readonly ComboBox wheel = Selector(Localize("Руль"));
+    private readonly ComboBox pedals = Selector(Localize("Педали"));
     private readonly Label summary = new() { AutoSize = true, MaximumSize = new Size(495, 0) };
-    private readonly Button save = new() { Text = "Сохранить", AutoSize = true };
+    private readonly Button save = new() { Text = Localize("Сохранить"), AutoSize = true };
     private DeviceInstance[] devices;
     internal DeviceChoice Choice => new((wheel.SelectedItem as Option)?.Id, (pedals.SelectedItem as Option)?.Id);
 
@@ -24,7 +25,7 @@ internal sealed class DeviceForm : Form
     internal DeviceForm(DeviceInstance[] devices, DeviceChoice choice)
     {
         this.devices = devices;
-        Text = "Руль и педали";
+        Text = Localize("Руль и педали");
         Font = new Font("Segoe UI", 10);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         StartPosition = FormStartPosition.CenterParent;
@@ -32,13 +33,13 @@ internal sealed class DeviceForm : Form
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
         var panel = new TableLayoutPanel { ColumnCount = 1, AutoSize = true, Padding = new Padding(16) };
-        var refresh = new Button { Text = "Обновить список", AutoSize = true };
-        var cancel = new Button { Text = "Отмена", AutoSize = true, DialogResult = DialogResult.Cancel };
+        var refresh = new Button { Text = Localize("Обновить список"), AutoSize = true };
+        var cancel = new Button { Text = Localize("Отмена"), AutoSize = true, DialogResult = DialogResult.Cancel };
         var actions = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
         actions.Controls.AddRange([refresh, save, cancel]);
-        panel.Controls.Add(new Label { Text = "Руль", AutoSize = true });
+        panel.Controls.Add(new Label { Text = Localize("Руль"), AutoSize = true });
         panel.Controls.Add(wheel);
-        panel.Controls.Add(new Label { Text = "Педали", AutoSize = true });
+        panel.Controls.Add(new Label { Text = Localize("Педали"), AutoSize = true });
         panel.Controls.Add(pedals);
         panel.Controls.Add(summary);
         panel.Controls.Add(actions);
@@ -72,8 +73,8 @@ internal sealed class DeviceForm : Form
         void Populate(ComboBox box, Guid? selected, bool usb)
         {
             box.Items.Clear();
-            box.Items.Add(new Option(null, "Автоопределение"));
-            if (usb) box.Items.Add(new Option(Guid.Empty, "Через руль"));
+            box.Items.Add(new Option(null, Localize("Автоопределение")));
+            if (usb) box.Items.Add(new Option(Guid.Empty, Localize("Через руль")));
             foreach (var device in devices)
             {
                 var name = WheelDiscovery.Name(device);
@@ -82,7 +83,7 @@ internal sealed class DeviceForm : Form
                 box.Items.Add(new Option(device.InstanceGuid, name));
             }
             var item = box.Items.Cast<Option>().FirstOrDefault(o => o.Id == selected);
-            if (item == null) box.Items.Add(item = new Option(selected, "Сохранённое устройство отключено"));
+            if (item == null) box.Items.Add(item = new Option(selected, Localize("Сохранённое устройство отключено")));
             box.SelectedItem = item;
         }
         Populate(wheel, choice.Wheel, false);

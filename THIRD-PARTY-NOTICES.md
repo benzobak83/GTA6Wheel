@@ -1,5 +1,7 @@
 # Third-party notices
 
+[Русский](THIRD-PARTY-NOTICES.ru.md)
+
 - VISE C ABI header, Copyright (c) 2026 letilav0. [MIT license](licenses/VISE.txt) · [SDK revision](https://github.com/letilav0/VISE/tree/a34372794d21f3e139d93ed9d341376dbcc5f2fe).
 - Vortice.DirectInput and Vortice.DirectX, Copyright (c) Amer Koleci and Contributors. [MIT license](licenses/Vortice.Windows.txt) · [Source](https://github.com/amerkoleci/Vortice.Windows).
 - Vortice.Mathematics, Copyright (c) Amer Koleci and Contributors. [MIT license](licenses/Vortice.Mathematics.txt) · [Source](https://github.com/amerkoleci/Vortice.Mathematics).

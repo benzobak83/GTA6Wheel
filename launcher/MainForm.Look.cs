@@ -1,20 +1,23 @@
+using static GTA6Wheel.UiLanguage;
 namespace GTA6Wheel.Launcher;
 
 internal sealed partial class MainForm
 {
+    private readonly CheckBox gazeHorizontal = new() { AutoSize = true, Text = Localize(LookProfile.Options["gazeHorizontal"].Label) };
+    private readonly CheckBox horizontalOnly = new() { AutoSize = true, Text = Localize(LookProfile.Options["horizontal"].Label) };
     private readonly Button setupLook = new();
-    private readonly Button editLook = new() { Text = "Параметры" };
-    private readonly Button saveLook = new() { Text = "Сохранить", Enabled = false };
+    private readonly Button calibrateEyes = new() { Text = Localize("Калибровать глаза…") };
+    private readonly Button editLook = new() { Text = Localize("Параметры") };
+    private readonly Button saveLook = new() { Text = Localize("Сохранить"), Enabled = false };
     private readonly CheckBox useLook = new()
     {
-        Text = "Включать при заезде", AutoSize = true, Margin = new Padding(12, 10, 0, 0)
+        Text = Localize("Включать при заезде"), AutoSize = true, Margin = new Padding(12, 10, 0, 0)
     };
     private readonly Label cameraStatus = new() { AutoSize = true, MaximumSize = new Size(565, 0) };
     private readonly TableLayoutPanel lookFields = new()
     {
         ColumnCount = 4, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Visible = false
     };
-    private readonly CheckBox gazeHorizontal = new() { AutoSize = true, Text = LookProfile.Options["gazeHorizontal"].Label };
     private readonly Dictionary<string, NumericUpDown> inputs = new();
     private CancellationTokenSource? installingLook;
     private Webcam? camera;
@@ -22,15 +25,15 @@ internal sealed partial class MainForm
 
     private Control LookPanel()
     {
-        var defaults = new Button { Text = "По умолчанию" };
-        var direct = new Button { Text = "Голова 1:1" };
-        foreach (var button in new[] { setupLook, editLook, defaults, direct, saveLook }) StyleButton(button);
+        var defaults = new Button { Text = Localize("По умолчанию") };
+        var direct = new Button { Text = Localize("Голова 1:1") };
+        foreach (var button in new[] { setupLook, calibrateEyes, editLook, defaults, direct, saveLook }) StyleButton(button);
         foreach (var (key, option) in LookProfile.Options)
         {
-            if (key == "gazeHorizontal") continue;
+            if (key is "horizontal" or "gazeHorizontal") continue;
             var input = new NumericUpDown
             {
-                AccessibleName = option.Label, Minimum = option.Min, Maximum = option.Max,
+                AccessibleName = Localize(option.Label), Minimum = option.Min, Maximum = option.Max,
                 Value = option.Initial, Width = 70, Margin = new Padding(3, 3, 16, 3)
             };
             input.ValueChanged += (_, _) =>
@@ -38,15 +41,22 @@ internal sealed partial class MainForm
                 if (!loading) dirty = saveLook.Enabled = true;
             };
             inputs.Add(key, input);
-            lookFields.Controls.Add(TextLabel(option.Label));
+            lookFields.Controls.Add(TextLabel(Localize(option.Label)));
             lookFields.Controls.Add(input);
         }
+        horizontalOnly.CheckedChanged += (_, _) =>
+        {
+            inputs["pitchGain"].Enabled = inputs["pitch"].Enabled = !horizontalOnly.Checked;
+            if (!loading) dirty = saveLook.Enabled = true;
+        };
         gazeHorizontal.CheckedChanged += (_, _) =>
         {
             if (!loading) dirty = saveLook.Enabled = true;
         };
         lookFields.Controls.Add(gazeHorizontal);
-        lookFields.SetColumnSpan(gazeHorizontal, 4);
+        lookFields.SetColumnSpan(gazeHorizontal, 2);
+        lookFields.Controls.Add(horizontalOnly);
+        lookFields.SetColumnSpan(horizontalOnly, 2);
         var actions = Row(saveLook, direct, defaults);
         lookFields.Controls.Add(actions);
         lookFields.SetColumnSpan(actions, 4);
@@ -58,11 +68,13 @@ internal sealed partial class MainForm
         {
             foreach (var (key, input) in inputs) input.Value = LookProfile.Options[key].Initial;
             gazeHorizontal.Checked = LookProfile.Options["gazeHorizontal"].Initial != 0;
+            horizontalOnly.Checked = LookProfile.Options["horizontal"].Initial != 0;
         };
         direct.Click += (_, _) =>
         {
             inputs["head"].Value = 100;
-            inputs["eyes"].Value = 0;
+            inputs["pitchGain"].Value = 100;
+            inputs["gaze"].Value = 0;
             inputs["dead"].Value = 0;
         };
         saveLook.Click += (_, _) => SaveLook();
@@ -71,26 +83,33 @@ internal sealed partial class MainForm
             if (installingLook != null) installingLook.Cancel();
             else await RunOperation(PrepareLook);
         };
-        return Section("Обзор по положению головы  ·  GENERAL WEBCAM",
-            Row(setupLook, editLook, useLook), cameraStatus, lookFields);
+        calibrateEyes.Click += async (_, _) => await RunOperation(async () =>
+        {
+            if (!SaveLook()) return;
+            cameraStatus.Text = Localize("Калибровка глаз по 9 точкам");
+            await Webcam.Setup(calibrateEyes: true);
+        });
+        return Section(Localize("Обзор по положению головы  ·  GENERAL WEBCAM"),
+            Row(setupLook, calibrateEyes, editLook), useLook, cameraStatus, lookFields);
     }
 
     private void ExpandLook(bool expand)
     {
         editing = lookFields.Visible = expand;
-        editLook.Text = expand ? "Свернуть" : "Параметры";
+        editLook.Text = expand ? Localize("Свернуть") : Localize("Параметры");
     }
 
     private void UpdateLookButtons()
     {
         setupLook.Enabled = installingLook != null || (!busy && Webcam.Bundled);
+        calibrateEyes.Enabled = !busy && Webcam.Available;
         editLook.Enabled = lookFields.Enabled = !busy && calibrated;
         useLook.Enabled = !busy && calibrated && Webcam.Available;
     }
 
     private void RefreshLook()
     {
-        setupLook.Text = Webcam.Available ? "Настроить взгляд…" : "Установить модуль";
+        setupLook.Text = Webcam.Available ? Localize("Настроить обзор…") : Localize("Установить модуль");
         Dictionary<string, int>? values = null;
         try { values = LookProfile.Load(Webcam.ProfilePath); }
         catch (Exception ex) when (IsDeviceError(ex)) { status.Text = ErrorMessage(ex); }
@@ -106,13 +125,14 @@ internal sealed partial class MainForm
             loading = true;
             foreach (var (key, input) in inputs) input.Value = values![key];
             gazeHorizontal.Checked = values!["gazeHorizontal"] != 0;
+            horizontalOnly.Checked = values!["horizontal"] != 0;
             loading = false;
             saveLook.Enabled = false;
         }
-        cameraStatus.Text = !Webcam.Bundled ? "Не хватает файлов модуля. Проверьте папку tracking и Start-EyeTrack.cmd."
-            : !Webcam.Available ? "Для установки нужны Python 3.12 x64 и интернет. Камера пока выключена."
-            : !calibrated ? "Для включения пройдите калибровку по 9 точкам."
-            : "При запуске смотрите прямо. Чтобы задать центр заново, удерживайте PS 0,75 с.";
+        cameraStatus.Text = !Webcam.Bundled ? Localize("Не хватает файлов модуля. Проверьте папку tracking и Start-EyeTrack.cmd.")
+            : !Webcam.Available ? Localize("Для установки нужны Python 3.12 x64 и интернет. Камера пока выключена.")
+            : !calibrated ? Localize("Откройте настройки обзора и сохраните параметры.")
+            : Localize("При запуске смотрите прямо. Чтобы задать центр заново, удерживайте PS 0,75 с.");
         UpdateLookButtons();
     }
 
@@ -123,14 +143,15 @@ internal sealed partial class MainForm
         {
             var values = inputs.ToDictionary(p => p.Key, p => (int)p.Value.Value);
             values["gazeHorizontal"] = gazeHorizontal.Checked ? 1 : 0;
+            values["horizontal"] = horizontalOnly.Checked ? 1 : 0;
             LookProfile.Save(Webcam.ProfilePath, values);
             dirty = saveLook.Enabled = false;
-            cameraStatus.Text = "Параметры сохранены. Калибровка осталась прежней.";
+            cameraStatus.Text = Localize("Параметры сохранены.");
             return true;
         }
         catch (Exception ex) when (IsDeviceError(ex))
         {
-            MessageBox.Show(this, ErrorMessage(ex), "Не удалось сохранить параметры обзора",
+            MessageBox.Show(this, ErrorMessage(ex), Localize("Не удалось сохранить параметры обзора"),
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return false;
         }
@@ -143,18 +164,18 @@ internal sealed partial class MainForm
             if (Webcam.Available)
             {
                 if (!SaveLook()) return;
-                cameraStatus.Text = "Открываю окно калибровки…";
+                cameraStatus.Text = Localize("Открываю предпросмотр…");
                 await Webcam.Setup();
                 return;
             }
             using var cancel = new CancellationTokenSource();
             installingLook = cancel;
-            setupLook.Text = "Отменить установку";
+            setupLook.Text = Localize("Отменить установку");
             UpdateLookButtons();
-            cameraStatus.Text = "Подготовка Python и установка зависимостей…";
+            cameraStatus.Text = Localize("Подготовка Python и установка зависимостей…");
             await Webcam.Install(cancel.Token);
         }
-        catch (OperationCanceledException) { status.Text = "Установка модуля отменена."; }
+        catch (OperationCanceledException) { status.Text = Localize("Установка модуля отменена."); }
         catch (Exception ex) when (IsDeviceError(ex))
         {
             MessageBox.Show(this, ErrorMessage(ex), "GENERAL WEBCAM", MessageBoxButtons.OK, MessageBoxIcon.Warning);

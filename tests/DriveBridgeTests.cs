@@ -42,6 +42,18 @@ public class DriveBridgeTests
     private readonly string name = $@"Local\GTA6Wheel.Test.{Guid.NewGuid():N}";
 
     [Fact]
+    public void DrivingWithoutTrackerClearsPoseEvenIfPreviousAnglesRemain()
+    {
+        using var driver = new DriveBridge(Kit(), name, drive: true, buttons: () => 0);
+        using var reader = MemoryMappedFile.OpenExisting(name);
+        using var view = reader.CreateViewAccessor();
+        view.Write(80, (7500UL << 32) | LookInput.Magic);
+        driver.Publish(() => [500, 0, 1000]);
+        Assert.Equal(0UL, view.ReadUInt64(80));
+        Assert.Equal(WheelButtons.Magic, view.ReadUInt32(64));
+    }
+
+    [Fact]
     public void CameraExpiresWithoutInterruptingWheelAndPovWins()
     {
         var look = new LookInput();

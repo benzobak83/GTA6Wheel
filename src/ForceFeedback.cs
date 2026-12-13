@@ -1,3 +1,4 @@
+using static GTA6Wheel.UiLanguage;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using SharpGen.Runtime;
@@ -63,7 +64,7 @@ internal sealed class ForceFeedback : IDisposable
     private double angle;
     private readonly bool terminal;
     private readonly FeedbackControls? controls;
-    private string Off => terminal ? "FFB ВЫКЛ · 1 в терминале — включить." : "FFB выключен.";
+    private string Off => terminal ? Localize("FFB ВЫКЛ · 1 в терминале — включить.") : Localize("FFB выключен.");
     internal bool Requested => device != null;
     internal bool Enabled { get; private set; }
     internal string Status { get; private set; }
@@ -97,7 +98,7 @@ internal sealed class ForceFeedback : IDisposable
             device = open();
             if (controls != null) controls.Requested = true;
             if (device is ForceDevice driver) Console.WriteLine(driver.DriverStatus());
-            Status = "FFB ВКЛ · ожидание поездки.";
+            Status = Localize("FFB ВКЛ · ожидание поездки.");
         }
         catch (Exception ex) when (ex is SharpGenException or IOException or InvalidOperationException)
         {
@@ -149,14 +150,14 @@ internal sealed class ForceFeedback : IDisposable
         }
         if (f9)
         {
-            Reset("FFB ВКЛ · ожидание отпускания F9.");
+            Reset(Localize("FFB ВКЛ · ожидание отпускания F9."));
             return;
         }
         long now = timestamp ?? Stopwatch.GetTimestamp();
         if (!data.Valid(now, frequency, session, profile, foreground))
         {
-            Reset(data.Sequence == 0 ? "FFB ВКЛ · ожидание данных игры." :
-                "FFB ВКЛ · ожидание активной поездки в окне игры.");
+            Reset(data.Sequence == 0 ? Localize("FFB ВКЛ · ожидание данных игры.") :
+                Localize("FFB ВКЛ · ожидание активной поездки в окне игры."));
             return;
         }
         long dt = now - lastRenewal;
@@ -166,7 +167,7 @@ internal sealed class ForceFeedback : IDisposable
             (wheelTime != 0 && (stamp <= wheelTime || stamp - wheelTime > frequency / 10 ||
                                 !data.Continues(previous))))
         {
-            Reset("FFB ВКЛ · ожидание свежих данных поездки.");
+            Reset(Localize("FFB ВКЛ · ожидание свежих данных поездки."));
             return;
         }
 
@@ -176,7 +177,7 @@ internal sealed class ForceFeedback : IDisposable
         bool starting = !Enabled;
         if (starting)
         {
-            Status = "FFB ВКЛ · проверка связи с игрой.";
+            Status = Localize("FFB ВКЛ · проверка связи с игрой.");
             // Require a continuous stream longer than one frame's expiry.
             if (validSince == 0) validSince = stamp;
             if (stamp - validSince < frequency * 150 / 1000) return;
@@ -205,8 +206,8 @@ internal sealed class ForceFeedback : IDisposable
             lastRenewal = now;
             angle = wheel.Steering;
             Enabled = true;
-            Status = road.Chassis.Available ? "FFB ВКЛ · Road активен, движение кузова." :
-                "FFB ВКЛ · Road активен, скорость и руль.";
+            Status = road.Chassis.Available ? Localize("FFB ВКЛ · Road активен, движение кузова.") :
+                Localize("FFB ВКЛ · Road активен, скорость и руль.");
             double age = (now - data.Stamp) * 1000.0 / frequency;
             string row = FormattableString.Invariant(
                 $"{DateTime.UtcNow:O},{now},{frequency},{data.Game},{session:X},{data.Trip},{profile:X8},{data.Frame},{kph:F4},{angle:F6},{force.Centering:F3},{force.Damping:F3},{force.Final},{limit},{age:F3},{driverCommand}");
@@ -247,7 +248,7 @@ internal sealed class ForceFeedback : IDisposable
     private void Fail(Exception ex)
     {
         Enabled = false;
-        Status = $"FFB ВЫКЛ · {ex.Message}" + (terminal ? " 1 в терминале — повторить." : "");
+        Status = LocalizeFormat($"FFB ВЫКЛ · {ex.Message}") + (terminal ? Localize(" 1 в терминале — повторить.") : "");
         Release();
         Console.Error.WriteLine(Status);
     }
@@ -264,7 +265,7 @@ internal sealed class ForceFeedback : IDisposable
         try { owned?.Dispose(); }
         catch (Exception ex) when (ex is SharpGenException or IOException or InvalidOperationException)
         {
-            Status += $" Ошибка освобождения FFB. {ex.Message}";
+            Status += LocalizeFormat($" Ошибка освобождения FFB. {ex.Message}");
             Console.Error.WriteLine(Status);
         }
     }
@@ -272,7 +273,7 @@ internal sealed class ForceFeedback : IDisposable
     public void Dispose()
     {
         if (controls != null) controls.Available = false;
-        Reset("FFB выключен.");
+        Reset(Localize("FFB выключен."));
         Release();
     }
 }

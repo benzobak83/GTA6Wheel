@@ -1,3 +1,4 @@
+using static GTA6Wheel.UiLanguage;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Vortice.DirectInput;
@@ -11,17 +12,17 @@ internal sealed record DeviceChoice(Guid? Wheel = null, Guid? Pedals = null)
     {
         DeviceInstance Find(Guid id, string label) =>
             devices.FirstOrDefault(d => d.InstanceGuid == id && WheelDiscovery.Valid(d))
-            ?? throw new InvalidOperationException($"{label} недоступны. Проверьте USB или измените выбор в «Устройства».");
+            ?? throw new InvalidOperationException(LocalizeFormat($"{label} недоступны. Проверьте USB или измените выбор в «Устройства»."));
 
-        var wheel = Wheel.HasValue ? Find(Wheel.Value, "Данные выбранного руля") : DirectInputWheel.Select(devices);
+        var wheel = Wheel.HasValue ? Find(Wheel.Value, Localize("Данные выбранного руля")) : DirectInputWheel.Select(devices);
         var pedals = Pedals switch
         {
             null => DirectInputWheel.SelectPedals(devices.Where(d => d.InstanceGuid != wheel.InstanceGuid)),
             Guid id when id == Guid.Empty => null,
-            Guid id => Find(id, "Выбранные педали")
+            Guid id => Find(id, Localize("Выбранные педали"))
         };
         if (pedals?.InstanceGuid == wheel.InstanceGuid)
-            throw new InvalidOperationException("Для педалей на базе выберите «Через руль».");
+            throw new InvalidOperationException(Localize("Для педалей на базе выберите «Через руль»."));
         return new(wheel, pedals);
     }
 }
@@ -30,7 +31,7 @@ internal sealed record WheelKit(DeviceInstance Wheel, DeviceInstance? Pedals)
 {
     internal DeviceChoice Fixed => new(Wheel.InstanceGuid, Pedals?.InstanceGuid ?? Guid.Empty);
     internal string Summary => $"{WheelDiscovery.Name(Wheel)}  ·  " +
-        (Pedals == null ? "педали через руль" : WheelDiscovery.Name(Pedals));
+        (Pedals == null ? Localize("педали через руль") : WheelDiscovery.Name(Pedals));
     internal bool T300 => WheelDiscovery.IsT300(Wheel);
     internal string Key => $"{Wheel.InstanceGuid:N}-{Pedals?.InstanceGuid.ToString("N") ?? "base"}";
 }
@@ -98,7 +99,7 @@ internal sealed class DeviceStore(string directory)
 
     internal void SaveWheel(WheelKit kit, WheelSettings settings)
     {
-        if (!WheelButtons.Valid(settings.Mapping)) throw new InvalidDataException("Проверьте назначения кнопок.");
+        if (!WheelButtons.Valid(settings.Mapping)) throw new InvalidDataException(Localize("Проверьте назначения кнопок."));
         Save(Settings(kit), settings);
     }
 

@@ -23,13 +23,18 @@ public sealed class LookProfileTests : IDisposable
     public void SettingsCanChangeWithoutLosingCalibration()
     {
         var sample = Sample();
+        sample.Remove("horizontal");
+        sample.Remove("gazeHorizontal");
         File.WriteAllText(path, sample.ToJsonString());
         var values = LookProfile.Load(path)!;
-        Assert.Equal(7, values.Count);
+        Assert.Equal(9, values.Count);
+        Assert.Equal(0, values["gaze"]);
+        Assert.Equal(18, values["pitchGain"]);
+        Assert.Equal(0, values["horizontal"]);
         Assert.Equal(1, values["gazeHorizontal"]);
         values["gazeHorizontal"] = 0;
-        Assert.Equal(16, values["eyes"]);
-        values["eyes"] = 0;
+        values["horizontal"] = 1;
+        Assert.False(values.ContainsKey("eyes"));
         values["yaw"] = 140;
         values["dead"] = -1;
         LookProfile.Save(path, values);
@@ -37,8 +42,8 @@ public sealed class LookProfileTests : IDisposable
         Assert.True(JsonNode.DeepEquals(sample["points"], saved["points"]));
         Assert.Equal("untouched", saved["extra"]!.GetValue<string>());
         var reloaded = LookProfile.Load(path)!;
+        Assert.Equal(1, reloaded["horizontal"]);
         Assert.Equal(0, reloaded["gazeHorizontal"]);
-        Assert.Equal(0, reloaded["eyes"]);
         Assert.Equal(110, reloaded["yaw"]);
         Assert.Equal(0, reloaded["dead"]);
     }
@@ -72,26 +77,21 @@ public sealed class LookProfileTests : IDisposable
     [InlineData("[]")]
     [InlineData("[[0,0,0,0]]")]
     [InlineData("[1,2,3,4,5,6,7,8,9]")]
-    public void InvalidCalibrationCannotBeReplacedByEditingSensitivity(string points)
+    public void LegacyEyeSamplesAreIgnored(string points)
     {
         var sample = Sample();
         sample["points"] = JsonNode.Parse(points);
         string original = sample.ToJsonString();
         File.WriteAllText(path, original);
-        Assert.Null(LookProfile.Load(path));
-        Assert.Throws<InvalidDataException>(() => LookProfile.Save(path, new Dictionary<string, int>()));
+        Assert.Equal(2, LookProfile.Load(path)!["dead"]);
         Assert.Equal(original, File.ReadAllText(path));
     }
 
     [Fact]
-    public void MissingOrUnreadableProfileRequiresCalibration()
+    public void MissingProfileUsesHeadDefaults()
     {
-        Assert.Null(LookProfile.Load(path));
+        Assert.Equal(81, LookProfile.Load(path)!["smooth"]);
         File.WriteAllText(path, "{");
-        Assert.Null(LookProfile.Load(path));
-        var sample = Sample();
-        sample["points"]![1]![2] = "unknown";
-        File.WriteAllText(path, sample.ToJsonString());
         Assert.Null(LookProfile.Load(path));
     }
 }

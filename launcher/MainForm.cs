@@ -1,3 +1,4 @@
+using static GTA6Wheel.UiLanguage;
 using System.Diagnostics;
 using SharpGen.Runtime;
 
@@ -7,21 +8,27 @@ internal sealed partial class MainForm : Form
 {
     private static readonly Color Ink = Color.FromArgb(21, 40, 40);
     private static readonly Color Accent = Color.FromArgb(12, 103, 80);
-    private readonly Button start = new() { Text = "Запустить управление" };
-    private readonly Button stop = new() { Text = "Остановить", Enabled = false };
-    private readonly Button toggleForce = new() { Text = "Выключить FFB", Visible = false };
-    private readonly Label forceHint = TextLabel("F9 отключает активное усилие в игре.");
+    private readonly Button start = new() { Text = Localize("Запустить управление") };
+    private readonly Button stop = new() { Text = Localize("Остановить"), Enabled = false };
+    private readonly Button toggleForce = new() { Text = Localize("Выключить FFB"), Visible = false };
+    private readonly Label forceHint = TextLabel(Localize("F9 отключает активное усилие в игре."));
     private readonly RoadSettings roadSettings = new();
     private FeedbackControls? feedback;
     private bool enableOnClick;
-    private readonly Button calibrate = new() { Text = "Калибровать" };
-    private readonly Button check = new() { Text = "Проверить руль" };
-    private readonly Button select = new() { Text = "Устройства…" };
-    private readonly Button bindings = new() { Text = "Кнопки и FFB…" };
+    private readonly Button calibrate = new() { Text = Localize("Калибровать") };
+    private readonly Button check = new() { Text = Localize("Проверить руль") };
+    private readonly Button select = new() { Text = Localize("Устройства…") };
+    private readonly Button bindings = new() { Text = Localize("Кнопки и FFB…") };
     private readonly DeviceStore devices = new(Program.DataDirectory());
     private WheelKit? kit;
-    private readonly Button install = new() { Text = "Установить плагин…" };
-    private readonly Button remove = new() { Text = "Удалить плагин…" };
+    private readonly Button install = new() { Text = Localize("Установить") };
+    private readonly Button remove = new() { Text = Localize("Удалить") };
+    private readonly Button chooseVodka = new() { Text = Localize("Выбрать папку…") };
+    private readonly Button language = new() { Text = UiLanguage.Current == "ru" ? "English" : "Русский" };
+    private readonly Label pluginState = TextLabel("");
+    private readonly Label pluginFolder = TextLabel("");
+    private static string VodkaConfig => Path.Combine(Program.DataDirectory(), "vodka-path.txt");
+    private string vodkaRoot = "";
     private readonly Label profile = new() { AutoSize = true, MaximumSize = new Size(565, 0), UseMnemonic = false };
     private readonly Label status = new() { AutoSize = true, MaximumSize = new Size(570, 0) };
     private readonly CheckBox useRoad = new()
@@ -54,14 +61,15 @@ internal sealed partial class MainForm : Form
             Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(20, 10, 20, 12), ColumnCount = 1
         };
         content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        content.Controls.Add(Section("Руль и педали", profile, Row(select, check, calibrate, bindings)));
+        content.Controls.Add(Section(Localize("Руль и педали"), profile, Row(select, check, calibrate, bindings)));
         content.Controls.Add(LookPanel());
         var effects = RoadPanel();
-        content.Controls.Add(Section("Заезд", Row(useRoad, TextLabel("Сила, %"), strength),
+        content.Controls.Add(Section(Localize("Заезд"), Row(useRoad, TextLabel(Localize("Сила, %")), strength),
             effects, forceHint, Row(start, stop, toggleForce), status));
-        content.Controls.Add(Section("Плагин Vodka",
-            TextLabel("Для установки или удаления закройте игру и выберите папку Vodka."),
-            Row(install, remove)));
+        pluginFolder.MaximumSize = new Size(480, 0);
+        pluginFolder.UseMnemonic = false;
+        content.Controls.Add(Section(Localize("Плагин Vodka"), pluginState, pluginFolder,
+            Row(install, remove, chooseVodka)));
 
         var header = new Panel { Dock = DockStyle.Top, Height = 97, BackColor = Ink };
         header.Controls.Add(new Label
@@ -71,13 +79,28 @@ internal sealed partial class MainForm : Form
         });
         header.Controls.Add(new Label
         {
-            Text = "Рули DirectInput  ·  одиночный сюжет офлайн",
+            Text = Localize("Рули DirectInput  ·  одиночный сюжет офлайн"),
             ForeColor = Color.FromArgb(187, 222, 209), AutoSize = true, Location = new Point(26, 58)
         });
+        StyleButton(language);
+        language.AccessibleName = Localize("Язык интерфейса");
+        language.Location = new Point(header.ClientSize.Width - 128, 24);
+        language.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        header.Controls.Add(language);
+        language.Click += (_, _) =>
+        {
+            try { UiLanguage.Save(Program.DataDirectory(), UiLanguage.Current == "ru" ? "en" : "ru"); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                MessageBox.Show(this, ex.Message, Localize("Не удалось сохранить язык"));
+                return;
+            }
+            Close();
+        };
         Controls.Add(content);
         Controls.Add(header);
 
-        strength.AccessibleName = "Сила FFB в процентах";
+        strength.AccessibleName = Localize("Сила FFB в процентах");
         useRoad.CheckedChanged += (_, _) =>
         {
             strength.Enabled = effects.Visible = forceHint.Visible = useRoad.Checked;
@@ -91,11 +114,14 @@ internal sealed partial class MainForm : Form
             }
         };
         StyleButton(start, primary: true);
-        foreach (var button in new[] { select, bindings, check, calibrate, stop, toggleForce, install, remove }) StyleButton(button);
+        foreach (var button in new[] { select, bindings, check, calibrate, stop, toggleForce, install, remove, chooseVodka }) StyleButton(button);
+        chooseVodka.Click += (_, _) => ChooseVodka();
+        Activated += (_, _) => { if (!busy) RefreshPlugin(); };
+        RefreshPlugin();
         Shown += async (_, _) => await RunOperation(async () =>
         {
             await Detect();
-            status.Text = File.Exists(Store.FilePath) ? "Можно запускать управление." : "Нажмите «Калибровать» для настройки руля и педалей.";
+            status.Text = File.Exists(Store.FilePath) ? Localize("Можно запускать управление.") : Localize("Нажмите «Калибровать» для настройки руля и педалей.");
         });
         select.Click += async (_, _) => await RunOperation(SelectDevices);
         bindings.Click += async (_, _) => await RunOperation(EditButtons);
@@ -112,22 +138,22 @@ internal sealed partial class MainForm : Form
             toggleForce.Visible = feedback is { Available: true };
             toggleForce.Enabled = driving is { IsCancellationRequested: false };
             enableOnClick = feedback is { Requested: false };
-            toggleForce.Text = enableOnClick ? "Включить FFB" : "Выключить FFB";
+            toggleForce.Text = enableOnClick ? Localize("Включить FFB") : Localize("Выключить FFB");
             if (camera != null) cameraStatus.Text = camera.Poll();
         };
         RefreshProfile();
-        status.Text = "Поиск устройств DirectInput…";
+        status.Text = Localize("Поиск устройств DirectInput…");
     }
 
     private ProfileStore Store => ProfileStore.ForKit(Program.DataDirectory(),
-        kit ?? throw new InvalidOperationException("Сначала выберите руль."));
+        kit ?? throw new InvalidOperationException(Localize("Сначала выберите руль.")));
 
     private async Task Detect()
     {
         var choice = devices.LoadChoice();
         kit = null;
         kit = choice.Resolve(await Task.Run(WheelDiscovery.Scan));
-        if (closeAfterStop) throw new InvalidOperationException("Закрытие приложения.");
+        if (closeAfterStop) throw new InvalidOperationException(Localize("Закрытие приложения."));
         RefreshProfile();
     }
 
@@ -137,7 +163,7 @@ internal sealed partial class MainForm : Form
         if (form.ShowDialog(this) != DialogResult.OK) return;
         devices.SaveChoice(form.Choice);
         await Detect();
-        status.Text = File.Exists(Store.FilePath) ? "Профиль найден." : "Пройдите калибровку нового комплекта.";
+        status.Text = File.Exists(Store.FilePath) ? Localize("Профиль найден.") : Localize("Пройдите калибровку нового комплекта.");
     }
 
     private async Task EditButtons()
@@ -147,7 +173,7 @@ internal sealed partial class MainForm : Form
         using var form = new BindingsForm(wheel, devices.LoadWheel(kit!));
         if (form.ShowDialog(this) != DialogResult.OK) return;
         devices.SaveWheel(wheel.Kit, form.Settings);
-        status.Text = "Кнопки и направление FFB сохранены для этого руля.";
+        status.Text = Localize("Кнопки и направление FFB сохранены для этого руля.");
     }
 
     private static string Installer => Path.Combine(AppContext.BaseDirectory, "plugin", "install.ps1");
@@ -177,12 +203,12 @@ internal sealed partial class MainForm : Form
             };
             panel.Controls.Add(button);
         }
-        AddEffect('M', "Возврат", () => roadSettings.Main);
-        AddEffect('D', "Сопротивление", () => roadSettings.Damping);
-        AddEffect('B', "Слабые силы", () => roadSettings.Boost);
-        AddEffect('S', "Занос", () => roadSettings.Slide);
-        AddEffect('V', "Вибрации", () => roadSettings.Vibration);
-        AddEffect('I', "Удары", () => roadSettings.Impact);
+        AddEffect('M', Localize("Возврат"), () => roadSettings.Main);
+        AddEffect('D', Localize("Сопротивление"), () => roadSettings.Damping);
+        AddEffect('B', Localize("Слабые силы"), () => roadSettings.Boost);
+        AddEffect('S', Localize("Занос"), () => roadSettings.Slide);
+        AddEffect('V', Localize("Вибрации"), () => roadSettings.Vibration);
+        AddEffect('I', Localize("Удары"), () => roadSettings.Impact);
         return panel;
     }
 
@@ -222,13 +248,16 @@ internal sealed partial class MainForm : Form
     private void RefreshProfile()
     {
         RefreshLook();
-        profile.Text = kit?.Summary ?? "Если руль не найден, откройте «Устройства…».";
+        profile.Text = kit?.Summary ?? Localize("Если руль не найден, откройте «Устройства…».");
     }
 
     private void SetBusy(bool value)
     {
         busy = value;
-        start.Enabled = select.Enabled = bindings.Enabled = check.Enabled = calibrate.Enabled = install.Enabled = remove.Enabled = useRoad.Enabled = !value;
+        language.Enabled = !value;
+        start.Enabled = select.Enabled = bindings.Enabled = check.Enabled = calibrate.Enabled = useRoad.Enabled = !value;
+        if (value) install.Enabled = remove.Enabled = chooseVodka.Enabled = false;
+        else RefreshPlugin();
         strength.Enabled = !value && useRoad.Checked;
         UpdateLookButtons();
     }
@@ -255,13 +284,13 @@ internal sealed partial class MainForm : Form
 
     internal static string ErrorMessage(Exception ex) => ex switch
     {
-        SharpGenException native => $"DirectInput недоступен (0x{native.ResultCode.Code:X8}). Проверьте подключение руля.",
+        SharpGenException native => LocalizeFormat($"DirectInput недоступен (0x{native.ResultCode.Code:X8}). Проверьте подключение руля."),
         _ => ex.Message
     };
 
     private async Task CheckWheel()
     {
-        status.Text = "Поиск руля и педалей…";
+        status.Text = Localize("Поиск руля и педалей…");
         await Detect();
         nint window = Handle;
         var result = await Task.Run(() =>
@@ -274,17 +303,17 @@ internal sealed partial class MainForm : Form
             {
                 var calibration = store.Load(wheel.Configuration);
                 var reading = calibration.Map(sample);
-                report.WriteLine($"Профиль проверен, {calibration.Profile.Degrees}°");
-                report.WriteLine($"Руль {reading.Steering:P0} · Газ {reading.Gas:P0} · Тормоз {reading.Brake:P0}");
+                report.WriteLine(LocalizeFormat($"Профиль проверен, {calibration.Profile.Degrees}°"));
+                report.WriteLine(LocalizeFormat($"Руль {reading.Steering:P0} · Газ {reading.Gas:P0} · Тормоз {reading.Brake:P0}"));
             }
             catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException or InvalidDataException)
             {
-                report.WriteLine("Для запуска управления пройдите калибровку.");
+                report.WriteLine(Localize("Для запуска управления пройдите калибровку."));
             }
             return report.ToString();
         });
-        status.Text = "Руль и педали обнаружены.";
-        MessageBox.Show(this, result, "Проверка руля", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        status.Text = Localize("Руль и педали обнаружены.");
+        MessageBox.Show(this, result, Localize("Проверка руля"), MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
     private async Task Calibrate()
@@ -295,7 +324,7 @@ internal sealed partial class MainForm : Form
 
     private async Task CalibrateSelected()
     {
-        status.Text = "Подготовка калибровки…";
+        status.Text = Localize("Подготовка калибровки…");
         nint window = Handle;
         using var wheel = await Task.Run(() =>
         {
@@ -305,9 +334,9 @@ internal sealed partial class MainForm : Form
         });
         using var wizard = new CalibrationForm(wheel, Store);
         status.Text = wizard.ShowDialog(this) == DialogResult.OK
-            ? wheel.Kit.T300 ? "Профиль сохранён. Можно запускать управление."
-                : "Профиль сохранён. Назначьте действия в «Кнопки и FFB…»."
-            : "Калибровка завершена без сохранения.";
+            ? wheel.Kit.T300 ? Localize("Профиль сохранён. Можно запускать управление.")
+                : Localize("Профиль сохранён. Назначьте действия в «Кнопки и FFB…».")
+            : Localize("Калибровка завершена без сохранения.");
     }
 
     private async Task Drive()
@@ -317,7 +346,7 @@ internal sealed partial class MainForm : Form
         await Detect();
         if (previous != null && previous != kit!.Fixed)
         {
-            status.Text = "Комплект изменился. Проверьте устройства и нажмите «Запустить управление» ещё раз.";
+            status.Text = Localize("Комплект изменился. Проверьте устройства и нажмите «Запустить управление» ещё раз.");
             return;
         }
         if (!File.Exists(Store.FilePath))
@@ -332,7 +361,7 @@ internal sealed partial class MainForm : Form
         using var cancel = new CancellationTokenSource();
         driving = cancel;
         stop.Enabled = true;
-        status.Text = "Подключение руля…";
+        status.Text = Localize("Подключение руля…");
         updates.Start();
         try
         {
@@ -344,17 +373,17 @@ internal sealed partial class MainForm : Form
                 string directory = Program.DataDirectory();
                 Calibration calibration;
                 try { calibration = Store.Load(wheel.Configuration); }
-                catch (InvalidDataException ex) { throw new InvalidDataException("Проверьте подключение и повторите калибровку. " + ex.Message, ex); }
+                catch (InvalidDataException ex) { throw new InvalidDataException(Localize("Проверьте подключение и повторите калибровку. ") + ex.Message, ex); }
                 if (cancel.IsCancellationRequested) return;
                 using var bridge = new DriveBridge(calibration, drive: true, buttons: () => wheel.Buttons, look: camera?.Input);
                 var read = wheel.StartPolling();
                 void Report(string message) => Interlocked.Exchange(ref latestReading, message);
-                Report("Передатчик запущен. Войдите в сюжет и отпустите педали в машине.");
+                Report(Localize("Передатчик запущен. Войдите в сюжет и отпустите педали в машине."));
                 if (feedback == null) bridge.Run(read, null, cancel.Token.WaitHandle, Report);
                 else Program.RunFeedback(bridge, wheel, calibration.Profile, read, limit, directory,
                     stop: cancel.Token.WaitHandle, report: Report, controls: feedback);
             });
-            status.Text = "Управление остановлено.";
+            status.Text = Localize("Управление остановлено.");
         }
         finally
         {
@@ -373,7 +402,7 @@ internal sealed partial class MainForm : Form
     {
         driving?.Cancel();
         stop.Enabled = false;
-        status.Text = "Остановка управления…";
+        status.Text = Localize("Остановка управления…");
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
@@ -394,41 +423,121 @@ internal sealed partial class MainForm : Form
         base.Dispose(disposing);
     }
 
-    private async Task ChangePlugin(bool removePlugin)
+    private static bool IsVodka(string path) => Path.IsPathFullyQualified(path)
+        && File.Exists(Path.Combine(path, "vodka-launcher.exe")) && Directory.Exists(Path.Combine(path, "plugins"));
+
+    private static string FileHash(string path)
     {
-        if (!removePlugin && !File.Exists(PluginBinary))
-            throw new FileNotFoundException("Плагин не собран. Распакуйте релиз целиком или выполните plugin/build.ps1 и перезапустите интерфейс.");
+        using var stream = File.OpenRead(path);
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream));
+    }
+
+    private void RefreshPlugin()
+    {
+        install.Enabled = remove.Enabled = false;
+        chooseVodka.Enabled = !busy;
+        install.Text = Localize("Установить");
+        try
+        {
+            vodkaRoot = File.Exists(VodkaConfig) ? File.ReadAllText(VodkaConfig).Trim() : "";
+            pluginFolder.Text = vodkaRoot;
+            bool valid = IsVodka(vodkaRoot);
+            chooseVodka.Text = valid ? Localize("Сменить папку…") : Localize("Выбрать папку…");
+            if (!valid)
+            {
+                pluginState.Text = vodkaRoot.Length == 0 ? Localize("Выберите папку Vodka один раз.") : Localize("Папка Vodka не найдена. Выберите другую.");
+                install.Enabled = !busy;
+                return;
+            }
+            string path = Path.Combine(vodkaRoot, "plugins", "GTA6Wheel.asi");
+            string receipt = path + ".sha256";
+            var files = new[] { path, path + ".disabled", path + ".off",
+                Path.Combine(vodkaRoot, "plugins", ".disabled", "GTA6Wheel.asi") }.Where(File.Exists).ToArray();
+            if (files.Length == 0 && !File.Exists(receipt))
+            {
+                pluginState.Text = Localize("Плагин не установлен.");
+                install.Enabled = !busy;
+                return;
+            }
+            if (files.Length != 1 || !File.Exists(receipt) ||
+                File.ReadAllText(receipt) != "GTA6Wheel S2 " + FileHash(files[0]))
+            {
+                pluginState.Text = Localize("Не удалось подтвердить установку. Проверьте GTA6Wheel.asi и файл .sha256 в plugins.");
+                return;
+            }
+            remove.Enabled = !busy;
+            if (files[0] != path) { pluginState.Text = Localize("Плагин отключён в Vodka."); return; }
+            bool current = FileHash(path) == FileHash(PluginBinary);
+            pluginState.Text = current ? Localize("Установлена версия из этой сборки.") : Localize("Установлена другая версия. Можно обновить без удаления.");
+            install.Text = current ? Localize("Установлено") : Localize("Обновить");
+            install.Enabled = !busy && !current;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            pluginState.Text = Localize("Не удалось прочитать файлы плагина. Проверьте папку Vodka.");
+        }
+    }
+
+    private bool ChooseVodka()
+    {
         using var folder = new FolderBrowserDialog
         {
-            Description = "Выберите папку Vodka, где находится vodka-launcher.exe",
+            SelectedPath = Directory.Exists(vodkaRoot) ? vodkaRoot : "",
+            Description = Localize("Выберите папку Vodka, где находится vodka-launcher.exe"),
             UseDescriptionForTitle = true,
             ShowNewFolderButton = false
         };
-        if (folder.ShowDialog(this) != DialogResult.OK) return;
-        if (removePlugin && MessageBox.Show(this, "Удалить GTA6Wheel из выбранной папки Vodka?", "Удаление плагина",
+        if (folder.ShowDialog(this) != DialogResult.OK) return false;
+        if (!IsVodka(folder.SelectedPath))
+        {
+            MessageBox.Show(this, Localize("Выберите папку с vodka-launcher.exe и каталогом plugins."));
+            return false;
+        }
+        try
+        {
+            Directory.CreateDirectory(Program.DataDirectory());
+            File.WriteAllText(VodkaConfig, folder.SelectedPath);
+            RefreshPlugin();
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show(this, Localize("Не удалось сохранить папку Vodka. ") + ex.Message);
+            return false;
+        }
+    }
+
+    private async Task ChangePlugin(bool removePlugin)
+    {
+        if (!IsVodka(vodkaRoot) && (removePlugin || !ChooseVodka())) return;
+        if (!removePlugin && !File.Exists(PluginBinary))
+            throw new FileNotFoundException(Localize("Плагин не собран. Распакуйте релиз целиком или выполните plugin/build.ps1 и перезапустите интерфейс."));
+        if (removePlugin && MessageBox.Show(this, LocalizeFormat($"Удалить GTA6Wheel из папки?\n{vodkaRoot}"), Localize("Удаление плагина"),
                 MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
 
-        status.Text = removePlugin ? "Удаление плагина…" : "Установка плагина…";
+        status.Text = removePlugin ? Localize("Удаление плагина…") : Localize("Установка плагина…");
         var info = new ProcessStartInfo
         {
             FileName = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true
         };
         foreach (string arg in new[] { "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                     "-File", Installer, "-VodkaRoot", folder.SelectedPath })
+                     "-File", Installer, "-VodkaRoot", vodkaRoot })
             info.ArgumentList.Add(arg);
         if (removePlugin) info.ArgumentList.Add("-Remove");
-        using var process = Process.Start(info) ?? throw new IOException("Не удалось запустить установщик.");
+        using var process = Process.Start(info) ?? throw new IOException(Localize("Не удалось запустить установщик."));
         var output = process.StandardOutput.ReadToEndAsync();
         var errors = process.StandardError.ReadToEndAsync();
         await process.WaitForExitAsync();
         await Task.WhenAll(output, errors);
         if (process.ExitCode != 0)
         {
-            status.Text = "Проверьте папку Vodka и закройте игру.";
-            MessageBox.Show(this, errors.Result.Trim(), "Ошибка установки плагина", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            status.Text = errors.Result.Contains("Close the game first") ? Localize("Закройте игру и повторите действие.")
+                : errors.Result.Contains("Expected the verified") ? Localize("Для установки нужна Vodka 0.7.0 с VISE.")
+                : Localize("Не удалось изменить плагин. Проверьте папку Vodka и права доступа к plugins.");
+            MessageBox.Show(this, status.Text, Localize("Плагин Vodka"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
-        status.Text = removePlugin ? "Плагин удалён." : "Плагин установлен. Теперь можно запустить Vodka.";
+        status.Text = removePlugin ? Localize("Плагин удалён.") : Localize("Плагин установлен. Теперь можно запустить Vodka.");
     }
 }

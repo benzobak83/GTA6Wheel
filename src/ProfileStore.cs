@@ -1,3 +1,4 @@
+using static GTA6Wheel.UiLanguage;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -38,11 +39,11 @@ internal sealed class ProfileStore(string directory)
         {
             using var file = File.OpenRead(FilePath);
             var profile = JsonSerializer.Deserialize<Profile>(file, Options);
-            return new Calibration(profile ?? throw new InvalidDataException("Профиль пуст."), current);
+            return new Calibration(profile ?? throw new InvalidDataException(Localize("Профиль пуст.")), current);
         }
         catch (JsonException ex)
         {
-            throw new InvalidDataException("Повреждён JSON профиля.", ex);
+            throw new InvalidDataException(Localize("Повреждён JSON профиля."), ex);
         }
     }
 

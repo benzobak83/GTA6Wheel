@@ -1,3 +1,4 @@
+using static GTA6Wheel.UiLanguage;
 using System.Text.Json.Serialization;
 
 namespace GTA6Wheel;
@@ -31,38 +32,38 @@ internal sealed class Calibration
     {
         Profile = profile;
         if (profile.Version != Profile.CurrentVersion)
-            throw new InvalidDataException("Версия профиля не поддерживается.");
+            throw new InvalidDataException(Localize("Версия профиля не поддерживается."));
         if (current.InstanceId == Guid.Empty || current.ProductId == Guid.Empty ||
             profile.Device?.InstanceId != current.InstanceId || profile.Device.ProductId != current.ProductId)
-            throw new InvalidDataException("Профиль относится к другой базе.");
+            throw new InvalidDataException(Localize("Профиль относится к другой базе."));
         var axes = current.Axes;
         if (profile.Device.PedalInstanceId != current.PedalInstanceId ||
             profile.Device.PedalProductId != current.PedalProductId)
-            throw new InvalidDataException("Профиль относится к другому комплекту педалей. Проверьте подключение USB-педалей.");
+            throw new InvalidDataException(Localize("Профиль относится к другому комплекту педалей. Проверьте подключение USB-педалей."));
         if (axes.Length == 0 || axes.Any(a => a.Span <= 0 || string.IsNullOrWhiteSpace(a.Name)) ||
             axes.DistinctBy(a => (a.UsbPedal, a.Name)).Count() != axes.Length ||
             axes.DistinctBy(a => (a.UsbPedal, a.ObjectId)).Count() != axes.Length ||
             profile.Device.Axes is null || !axes.SequenceEqual(profile.Device.Axes))
-            throw new InvalidDataException("Схема или диапазоны осей изменились либо недоступны.");
+            throw new InvalidDataException(Localize("Схема или диапазоны осей изменились либо недоступны."));
         if (!ValidAngle(profile.Degrees))
-            throw new InvalidDataException("Угол поворота должен быть от 40 до 2160°.");
+            throw new InvalidDataException(Localize("Угол поворота должен быть от 40 до 2160°."));
 
         CheckSample(profile.Neutral);
-        steering = MovedAxis(profile.Left, "левый упор");
-        if (MovedAxis(profile.Right, "правый упор") != steering ||
+        steering = MovedAxis(profile.Left, Localize("левый упор"));
+        if (MovedAxis(profile.Right, Localize("правый упор")) != steering ||
             Math.Sign((double)profile.Left[steering] - profile.Neutral[steering]) ==
             Math.Sign((double)profile.Right[steering] - profile.Neutral[steering]))
-            throw new InvalidDataException("Неверный центр руля. Упоры должны лежать по разные стороны центра на одной оси.");
+            throw new InvalidDataException(Localize("Неверный центр руля. Упоры должны лежать по разные стороны центра на одной оси."));
 
-        gas = MovedAxis(profile.Gas, "газ");
-        brake = MovedAxis(profile.Brake, "тормоз");
+        gas = MovedAxis(profile.Gas, Localize("газ"));
+        brake = MovedAxis(profile.Brake, Localize("тормоз"));
         if (gas == brake || steering == gas || steering == brake)
-            throw new InvalidDataException("Общая ось. Для руля, газа и тормоза нужны три независимые оси.");
+            throw new InvalidDataException(Localize("Общая ось. Для руля, газа и тормоза нужны три независимые оси."));
         if (axes[steering].UsbPedal || axes[gas].UsbPedal != current.PedalInstanceId.HasValue ||
             axes[brake].UsbPedal != current.PedalInstanceId.HasValue)
-            throw new InvalidDataException("Проверьте замеры руля и USB-педалей. Использованы оси другого устройства.");
+            throw new InvalidDataException(Localize("Проверьте замеры руля и USB-педалей. Использованы оси другого устройства."));
         if (Map(profile.Gas).Brake > 0 || Map(profile.Brake).Gas > 0)
-            throw new InvalidDataException("При нажатии одной педали меняется показание второй. Проверьте раздельный режим педалей.");
+            throw new InvalidDataException(Localize("При нажатии одной педали меняется показание второй. Проверьте раздельный режим педалей."));
 
         int MovedAxis(int[] sample, string step)
         {
@@ -74,11 +75,11 @@ internal sealed class Calibration
                 double travel = Math.Abs((double)sample[i] - profile.Neutral[i]) / axes[i].Span;
                 if (travel <= 0.02) continue;
                 if (moved >= 0)
-                    throw new InvalidDataException($"Замер «{step}» отклонён. Изменились несколько осей.");
+                    throw new InvalidDataException(LocalizeFormat($"Замер «{step}» отклонён. Изменились несколько осей."));
                 moved = i;
             }
             if (moved < 0 || Math.Abs((double)sample[moved] - profile.Neutral[moved]) < 0.10 * axes[moved].Span)
-                throw new InvalidDataException($"Замер «{step}» отклонён. Недостаточный ход относительно нейтрали.");
+                throw new InvalidDataException(LocalizeFormat($"Замер «{step}» отклонён. Недостаточный ход относительно нейтрали."));
             return moved;
         }
     }
@@ -87,10 +88,10 @@ internal sealed class Calibration
     {
         var axes = Profile.Device.Axes;
         if (sample is null || sample.Length != axes.Length)
-            throw new InvalidDataException("Нет полного набора показаний осей.");
+            throw new InvalidDataException(Localize("Нет полного набора показаний осей."));
         for (int i = 0; i < axes.Length; i++)
             if (sample[i] < axes[i].Minimum || sample[i] > axes[i].Maximum)
-                throw new InvalidDataException($"Значение оси {axes[i].Name} вне диапазона.");
+                throw new InvalidDataException(LocalizeFormat($"Значение оси {axes[i].Name} вне диапазона."));
     }
 
     public Reading Map(int[] sample)

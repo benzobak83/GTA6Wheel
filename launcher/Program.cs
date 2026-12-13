@@ -6,6 +6,13 @@ internal static class LauncherProgram
     private static void Main()
     {
         ApplicationConfiguration.Initialize();
-        Application.Run(new MainForm());
+        UiLanguage.Load(Program.DataDirectory());
+        while (true)
+        {
+            string language = UiLanguage.Current;
+            using var form = new MainForm();
+            Application.Run(form);
+            if (UiLanguage.Current == language) break;
+        }
     }
 }
