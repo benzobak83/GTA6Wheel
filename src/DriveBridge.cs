@@ -108,7 +108,7 @@ internal sealed class DriveBridge : IDisposable
             : "Диагностика. Управление автомобилем отключено.");
         if (buttons != null)
         {
-            Console.WriteLine("GTA6Wheel 0.10.0 · Газ → R2, тормоз → L2. Share → F7, PS + крестовина — камера.");
+            Console.WriteLine("GTA6Wheel 0.10.0 · Газ → R2, тормоз → L2. Share → F7. За рулём крестовина — камера, PS + крестовина — телефон.");
             Console.WriteLine("Пешком · газ — вперёд, тормоз — назад, руль — направление. После выхода из машины отпустите педали.");
         }
         uint profile = view.ReadUInt32(60);
