@@ -188,7 +188,7 @@
   "Уже запущен передатчик. Закройте окно --bridge, --drive или --ffb.": "The input bridge is already running. Close the --bridge, --drive, or --ffb window.",
   "Пробный заезд. Только одиночный сюжет офлайн. Отпустите обе педали, WASD, левый стик и триггеры. Управление включится при любом положении руля. В окне показан физический руль (влево минус, вправо плюс). Для игры знак поворота изменён.": "Test drive. Offline story mode only. Release both pedals, WASD, the left stick, and the triggers. Input engages at any steering angle. The display shows the physical wheel (negative left, positive right). The game uses the opposite sign.",
   "Диагностика. Управление автомобилем отключено.": "Diagnostics. Vehicle controls are disabled.",
-  "GTA6Wheel 0.10.0 · Газ → R2, тормоз → L2. Share → F7. За рулём крестовина — камера, PS + крестовина — телефон.": "GTA6Wheel 0.10.0 · Throttle → R2, brake → L2. Share → F7. Behind the wheel, the D-pad moves the camera and PS + D-pad controls the phone.",
+  "GTA6Wheel 0.11.1 · Газ → R2, тормоз → L2. Share → F7. За рулём крестовина — камера, PS + крестовина — телефон.": "GTA6Wheel 0.11.1 · Throttle → R2, brake → L2. Share → F7. Behind the wheel, the D-pad moves the camera and PS + D-pad controls the phone.",
   "Пешком · газ — вперёд, тормоз — назад, руль — направление. После выхода из машины отпустите педали.": "On foot, use the throttle to move forward, the brake to move backward, and the wheel to steer. Release the pedals after exiting a vehicle.",
   "Профиль v1 {0:X8}, {1}°. {2} Выход — Ctrl+C.": "Profile v1 {0:X8}, {1}°. {2} Press Ctrl+C to exit.",
   "Передача осей без FFB.": "Sending axis input with FFB off.",

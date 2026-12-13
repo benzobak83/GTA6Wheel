@@ -47,7 +47,7 @@ Get-FileHash plugin/bin/GTA6Wheel.asi, "$vodkaRoot/plugins/GTA6Wheel.asi"
 ## Подготовка выпуска на GitHub
 
 1. Сверьте номер версии в `launcher/GTA6Wheel.Launcher.csproj`, `src/DriveBridge.cs` и `plugin/wheel.c`. Обновите имя архива и описание выпуска в обеих версиях README и CHANGELOG.
-2. Запустите **Actions → Windows build and tests → Run workflow** для нужной ветки. При отправке тега вида `v0.10.0-preview` та же сборка выполняется автоматически.
+2. Запустите **Actions → Windows build and tests → Run workflow** для нужной ветки. При отправке тега вида `v0.11.1-preview` та же сборка выполняется автоматически.
 3. Скачайте артефакт **GTA6Wheel-win-x64**. Внутри лежат архив приложения и его контрольная сумма. После распаковки проверьте запуск через `Start.cmd`, переключение языка и раздел обзора.
 4. При создании предварительного выпуска в **Releases** приложите оба файла из артефакта. Укажите совместимые версии игры и Vodka, модель руля и USB ID камеры.
 

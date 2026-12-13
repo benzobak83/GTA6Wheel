@@ -12,11 +12,11 @@ Use one GENERAL WEBCAM with USB VID 1B3F and PID 2247. **Install tracking** crea
 2. Look straight ahead until the tracker finds the center. Turn your head and check the preview angle. Click **Recenter** to set a new center.
 3. Click **Save and close**, select **Enable while driving**, and start wheel input.
 
-Head gain defaults to 250%, with 85° of horizontal range, 25° of vertical range, a 3° dead zone, and 120 ms smoothing. **Head 1:1** sets 100% gain and a 0° dead zone. Clear **Horizontal only** and save to enable pitch.
+Head Look defaults to 300% yaw gain and 18% pitch gain. Horizontal and vertical limits are 110° and 33°, with a 2° dead zone and 81 ms smoothing. Eye assist is off by default.
 
 **Eye assist** adds a small horizontal turn when you glance sideways. Clear **Horizontal eye movement only** to enable vertical eye movement. **Horizontal only** blocks vertical movement for both head and eyes. Try 4° or set it to 0° to disable it. The effect fades out as you turn your head and stops at 12°. Look at the centre of the screen when starting or recentering.
 
-With `NativeAim = 1` and a valid `AimSensitivity` in `bindings.ini`, the plugin sends relative mouse movement while the game has focus. In `vise.log`, `camera=head-mouse` identifies this mode and `mouse` shows X and Y movement. Yaw and pitch gains are independent. Pitch gain defaults to 100%. The D-pad takes priority. Start Vodka with `GTA6WHEEL_STICK_LOOK=1` to use the virtual stick. The plugin also selects the stick when native mouse input is unavailable in the configuration.
+With `NativeAim = 1` and a valid `AimSensitivity` in `bindings.ini`, the plugin sends relative mouse movement while the game has focus. In `vise.log`, `camera=head-mouse` identifies this mode and `mouse` shows X and Y movement. Yaw and pitch gains are independent. Pitch gain defaults to 18%. The D-pad takes priority. Start Vodka with `GTA6WHEEL_STICK_LOOK=1` to use the virtual stick. The plugin also selects the stick when native mouse input is unavailable in the configuration.
 
 Look straight ahead when the tracker starts. To recenter, hold PS for 0.75 seconds with the D-pad released, then keep looking straight for another half second. Releasing the D-pad gives control back to Head Look. Blinking preserves tracking. If your face disappears, the plugin waits for fresh coordinates.
 
@@ -137,7 +137,7 @@ Removal verifies the checksum, including when Vodka moved the plugin to `plugins
 ### Check telemetry in diagnostic mode
 
 1. Complete T1. Close the S1 monitor and driver panels and remove duplicate input from Steam Input, other bridges, and virtual devices. Stay in offline story mode. Run `.\Start-Bridge.cmd` from interactive PowerShell. It uses the separate S2 build in `--bridge` mode and reads the saved profile. Rebuild after source changes with `dotnet build src -c Release --artifacts-path src\bin\s2`. The bridge reports frequency and the longest interval once per second. It survives unplugging a mouse or Xbox controller. Restart after reconnecting a wheel or USB pedals, a configuration mismatch, or input errors. Ctrl+C stops the bridge. Redirected input or output performs a single frequency sample lasting about one second.
-   
+
    A polling gap over 100 ms invalidates the sample. The next fresh sample starts a new session. Release the pedals to resume vehicle input. FFB resumes with fresh data once eligible. Check sampling again once the story has loaded, since shader compilation can stall the game.
 2. Launch the game with the verified Vodka build. For a live log in another terminal, set the same `$v` there and run:
 

@@ -4,7 +4,7 @@
 
 Drive in offline GTA VI story mode with a **DirectInput** wheel and pedals. Use analog throttle and brake, feel the road through force feedback, and look around from the driver's seat with an optional webcam.
 
-**[Download for Windows x64](https://github.com/benzobak83/GTA6Wheel/releases/download/v0.10.0-preview/GTA6Wheel-0.10.0-preview-win-x64.zip)** · [Release and SHA-256](https://github.com/benzobak83/GTA6Wheel/releases/tag/v0.10.0-preview)
+**[Download for Windows x64](https://github.com/benzobak83/GTA6Wheel/releases/download/v0.11.1-preview/GTA6Wheel-0.11.1-preview-win-x64.zip)** · [Release and SHA-256](https://github.com/benzobak83/GTA6Wheel/releases/tag/v0.11.1-preview)
 
 [Getting started](#getting-started) · [Controls](#controls) · [FFB Road](#ffb-road) · [Head Look](#head-look) · [Troubleshooting](#troubleshooting)
 
@@ -25,7 +25,7 @@ A T300RS with USB pedals was checked for discovery, axis readings, and profile l
 
 You need **Windows x64**, **GTA VI 1.0.2.1**, and **Vodka 0.7.0** with VISE (ABI 1.5 or later in the 1.x series). Install the game and Vodka separately. Python and the webcam are optional for driving.
 
-1. Download `GTA6Wheel-0.10.0-preview-win-x64.zip` from **Releases → Assets** and extract the whole archive. It includes the launcher, plugin, and .NET runtime.
+1. Download `GTA6Wheel-0.11.1-preview-win-x64.zip` from **Releases → Assets** and extract the whole archive. It includes the launcher, plugin, and .NET runtime.
 2. Connect your wheel and pedals, check the full steering angle in the driver panel, and close that panel. Open **Start.cmd**. In builds with language support, click **English** in the top-right corner. Click **Check wheel** to check the devices.
 3. Click **Calibrate**, enter the full wheel angle from the driver, and click **Next**. Click **Capture sample** in each position below, then **Save**.
 
@@ -91,7 +91,7 @@ The tracker expects one **GENERAL WEBCAM** with USB ID `1B3F:2247`. In Device Ma
 
 The camera follows your head while you're in the driver's seat. Hold PS for about 0.75 seconds while looking straight ahead to recenter. The D-pad takes priority for manual look. On foot, use the manual camera controls.
 
-**Settings** includes head gain, limits, dead zone, and smoothing. The default head gain is 250%, with limits of 85° horizontally and 25° vertically, a 3° dead zone, and 120 ms of smoothing. **Horizontal only** is enabled by default. **Head 1:1** sets 100% gain and a 0° dead zone. **Defaults** restores the initial settings.
+Head Look defaults to 300% yaw gain and 18% pitch gain. Horizontal and vertical limits are 110° and 33°, with a 2° dead zone and 81 ms smoothing. Eye assist is off by default.
 
 Frames are processed locally and are never recorded. The tracker stops moving the camera in menus, while paused, and whenever the game loses focus. The webcam stays active until you click **Stop**.
 

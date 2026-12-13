@@ -15,7 +15,14 @@ internal static class UiLanguage
 
     internal static void Load(string directory)
     {
-        try { Current = File.ReadAllText(PreferencePath(directory)).Trim() == "en" ? "en" : "ru"; }
+        try
+        {
+            var path = PreferencePath(directory);
+            if (!File.Exists(path)) path = Path.Combine(directory, "ui-language.txt");
+            var choice = File.Exists(path) ? File.ReadAllText(path).Trim() : "system";
+            Current = choice is "en" or "ru" ? choice :
+                System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ru" ? "ru" : "en";
+        }
         catch (IOException) { Current = "ru"; }
         catch (UnauthorizedAccessException) { Current = "ru"; }
     }

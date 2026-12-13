@@ -20,7 +20,13 @@ def localization():
         try:
             language = PROFILE.with_name("language.txt").read_text(encoding="utf-8").strip()
         except OSError:
-            pass
+            try:
+                language = PROFILE.with_name("ui-language.txt").read_text(encoding="utf-8").strip()
+            except OSError:
+                language = None
+    if language not in ("ru", "en"):
+        russian = sys.platform == "win32" and (ctypes.windll.kernel32.GetUserDefaultUILanguage() & 1023) == 25
+        language = "ru" if russian else "en"
     if language == "en":
         return json.loads(Path(__file__).with_name("english.json").read_text(encoding="utf-8"))
     return {}

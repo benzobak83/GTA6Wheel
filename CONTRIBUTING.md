@@ -47,7 +47,7 @@ Close Vodka if installation fails because a file is locked. The installer refuse
 ## GitHub release
 
 1. Check the version in `launcher/GTA6Wheel.Launcher.csproj`, `src/DriveBridge.cs`, and `plugin/wheel.c`. Update the archive name in both READMEs and record the changes in both changelogs.
-2. Run **Actions → Windows build and tests → Run workflow** on the required branch. Pushing a tag like `v0.10.0-preview` starts the same workflow.
+2. Run **Actions → Windows build and tests → Run workflow** on the required branch. Pushing a tag like `v0.11.1-preview` starts the same workflow.
 3. Download **GTA6Wheel-win-x64**, which contains the ZIP and its checksum. Extract it and verify that **Start.cmd**, the language control, and Head Look work.
 4. Attach both files to the GitHub prerelease. List the compatible game and Vodka versions, the tested wheel model, and the camera USB ID.
 
