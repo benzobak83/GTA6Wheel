@@ -13,6 +13,7 @@ profile.json
 devices.json
 wheels/*.json
 look-v1.json
+look-pose-v1.json
 force-*.csv
 _bmad/
 _bmad-output/
