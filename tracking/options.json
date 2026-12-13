@@ -1,0 +1,8 @@
+{
+  "eyes":   {"label":"Глаза, %",             "initial":55,  "min":0,   "max":150},
+  "head":   {"label":"Голова, %",            "initial":85,  "min":0,   "max":150},
+  "dead":   {"label":"Мёртвая зона, %",      "initial":32,  "min":10,  "max":70},
+  "smooth": {"label":"Сглаживание, мс",      "initial":110, "min":30,  "max":400},
+  "speed":  {"label":"Макс. скорость, %",    "initial":52,  "min":25,  "max":100},
+  "pulse":  {"label":"Предел поворота, мс",  "initial":500, "min":100, "max":1200}
+}

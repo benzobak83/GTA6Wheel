@@ -3,7 +3,7 @@ using SharpGen.Runtime;
 
 namespace GTA6Wheel.Launcher;
 
-internal sealed class MainForm : Form
+internal sealed partial class MainForm : Form
 {
     private static readonly Color Ink = Color.FromArgb(21, 40, 40);
     private static readonly Color Accent = Color.FromArgb(12, 103, 80);
@@ -18,10 +18,6 @@ internal sealed class MainForm : Form
     private readonly Button check = new() { Text = "Проверить руль" };
     private readonly Button install = new() { Text = "Установить плагин…" };
     private readonly Button remove = new() { Text = "Удалить плагин…" };
-    private readonly Button setupLook = new() { Text = "Настроить взгляд…" };
-    private readonly CheckBox useLook = new() { Text = "Включать при заезде", AutoSize = true, Margin = new Padding(12, 10, 0, 0) };
-    private readonly Label cameraStatus = new() { AutoSize = true, MaximumSize = new Size(550, 0) };
-    private Webcam? camera;
     private readonly Label profile = new() { AutoSize = true };
     private readonly Label status = new() { AutoSize = true, MaximumSize = new Size(570, 0) };
     private readonly CheckBox useRoad = new()
@@ -46,7 +42,7 @@ internal sealed class MainForm : Form
         BackColor = Color.FromArgb(239, 244, 241);
         AutoScaleMode = AutoScaleMode.Font;
         MinimumSize = new Size(600, 540);
-        ClientSize = new Size(660, Webcam.Available ? 760 : 645);
+        ClientSize = new Size(680, 760);
         StartPosition = FormStartPosition.CenterScreen;
 
         var content = new TableLayoutPanel
@@ -55,16 +51,7 @@ internal sealed class MainForm : Form
         };
         content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         content.Controls.Add(Section("Руль и педали", profile, Row(check, calibrate)));
-        if (Webcam.Available)
-        {
-            StyleButton(setupLook);
-            content.Controls.Add(Section("Обзор  ·  GENERAL WEBCAM", Row(setupLook, useLook), cameraStatus));
-            setupLook.Click += async (_, _) => await RunOperation(async () =>
-            {
-                cameraStatus.Text = "Открываю окно калибровки…";
-                await Webcam.Setup();
-            });
-        }
+        content.Controls.Add(LookPanel());
         var effects = RoadPanel();
         content.Controls.Add(Section("Заезд", Row(useRoad, TextLabel("Сила, %"), strength),
             effects, forceHint, Row(start, stop, toggleForce), status));
@@ -195,10 +182,7 @@ internal sealed class MainForm : Form
 
     private void RefreshProfile()
     {
-        useLook.Enabled = Webcam.Calibrated;
-        if (!useLook.Enabled) useLook.Checked = false;
-        cameraStatus.Text = useLook.Enabled ? "Профиль готов. Удерживайте PS 0,75 с для сброса центра взгляда."
-            : "Для включения пройдите калибровку по 9 точкам.";
+        RefreshLook();
         profile.Text = File.Exists(ProfilePath) ? "На диске есть профиль калибровки." : "Профиль калибровки ещё не создан.";
     }
 
@@ -207,8 +191,7 @@ internal sealed class MainForm : Form
         busy = value;
         start.Enabled = check.Enabled = calibrate.Enabled = install.Enabled = remove.Enabled = useRoad.Enabled = !value;
         strength.Enabled = !value && useRoad.Checked;
-        setupLook.Enabled = !value;
-        useLook.Enabled = !value && Webcam.Calibrated;
+        UpdateLookButtons();
     }
 
     private async Task RunOperation(Func<Task> action)
@@ -282,6 +265,7 @@ internal sealed class MainForm : Form
 
     private async Task Drive()
     {
+        if (useLook.Checked && !SaveLook()) return;
         if (!File.Exists(ProfilePath))
         {
             await Calibrate();
@@ -343,6 +327,11 @@ internal sealed class MainForm : Form
         if (busy)
         {
             e.Cancel = true;
+            if (installingLook != null)
+            {
+                closeAfterStop = true;
+                installingLook.Cancel();
+            }
             if (driving is not null)
             {
                 closeAfterStop = true;

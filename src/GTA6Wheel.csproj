@@ -13,5 +13,6 @@
     <PackageReference Include="Vortice.DirectInput" Version="3.8.3" />
     <InternalsVisibleTo Include="GTA6Wheel.Tests" />
     <InternalsVisibleTo Include="GTA6Wheel.Launcher" />
+    <EmbeddedResource Include="../tracking/options.json" LogicalName="tracking.options.json" />
   </ItemGroup>
 </Project>

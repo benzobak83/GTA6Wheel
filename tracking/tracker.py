@@ -17,12 +17,8 @@ PROFILE = Path(os.environ["LOCALAPPDATA"]) / "GTA6Wheel" / "look-v1.json"
 TARGETS = np.array([(x, y) for y in (-1, 0, 1) for x in (-1, 0, 1)])
 # Default, low, high, label. Stick speed and duration limit continuous spinning.
 OPTIONS = {
-    "eyes": (55, 0, 150, "Глаза, %"),
-    "head": (85, 0, 150, "Голова, %"),
-    "dead": (32, 10, 70, "Мёртвая зона, %"),
-    "smooth": (110, 30, 400, "Сглаживание, мс"),
-    "speed": (52, 25, 100, "Макс. скорость, %"),
-    "pulse": (500, 100, 1200, "Предел поворота, мс"),
+    key: (spec["initial"], spec["min"], spec["max"], spec["label"])
+    for key, spec in json.loads(Path(__file__).with_name("options.json").read_text(encoding="utf-8")).items()
 }
 
 

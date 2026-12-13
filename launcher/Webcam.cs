@@ -11,8 +11,38 @@ internal sealed class Webcam : IDisposable
         : Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../.."));
     private static readonly string Python = Path.Combine(Root, ".tracking", "Scripts", "python.exe");
     private static readonly string Script = Path.Combine(Root, "tracking", "tracker.py");
-    internal static bool Available => File.Exists(Python) && File.Exists(Script);
-    internal static bool Calibrated => File.Exists(Path.Combine(Program.DataDirectory(), "look-v1.json"));
+    internal static bool Bundled => File.Exists(Script) && File.Exists(Path.Combine(Root, "Start-EyeTrack.cmd"))
+        && File.Exists(Path.Combine(Root, "tracking", "setup_ui.py"))
+        && File.Exists(Path.Combine(Root, "tracking", "requirements.txt"))
+        && File.Exists(Path.Combine(Root, "tracking", "options.json"));
+    internal static bool Available => Bundled && File.Exists(Python) && File.Exists(Path.Combine(Root, ".tracking", "ready"));
+    internal static string ProfilePath => Path.Combine(Program.DataDirectory(), "look-v1.json");
+
+    internal static async Task Install(CancellationToken token)
+    {
+        var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"),
+            "/d /c Start-EyeTrack.cmd --install-only")
+        {
+            WorkingDirectory = Root, UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardError = true, StandardErrorEncoding = Encoding.UTF8,
+            RedirectStandardOutput = true
+        };
+        using var child = Process.Start(info) ?? throw new IOException("Не удалось запустить установку.");
+        child.BeginOutputReadLine();
+        var errors = child.StandardError.ReadToEndAsync();
+        try { await child.WaitForExitAsync(token); }
+        catch (OperationCanceledException)
+        {
+            if (!child.HasExited) child.Kill(entireProcessTree: true);
+            await child.WaitForExitAsync();
+            throw;
+        }
+        string details = (await errors).Trim();
+        if (child.ExitCode != 0 || !Available)
+            throw new IOException("Проверьте Python 3.12 x64 с командой py, доступ к сети и права записи в папку приложения."
+                + (details.Length == 0 ? "" : "\n\n" + details[^Math.Min(details.Length, 650)..]));
+    }
+
     private readonly Process process;
     internal readonly LookInput Input = new();
     private volatile string state = "Подключение GENERAL WEBCAM…";
