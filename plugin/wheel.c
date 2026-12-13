@@ -534,7 +534,7 @@ static bool on_foot(const Signals *s)
 }
 
 // fresh includes buttons_allowed, valid frame and timing. Camera input is
-// independent of pedal arming and WASD, just like manual PS + POV.
+// independent of pedal arming and WASD, just like manual POV.
 static bool look_allowed(const Observation *o, bool fresh)
 {
     return fresh && gate(o) == NULL;
@@ -550,7 +550,7 @@ static void VISE_CALL tick(void *user, double dt)
     Packet p = read_packet(BRIDGE);
     const char *bridge = validate(&p, clock_now(), frequency);
     bool allowed = buttons_allowed(&s, &p, bridge);
-    if (!pad_update(&p, allowed) && !wheel_pad.failed) {
+    if (!pad_update(&p, allowed, gate(&o) == NULL) && !wheel_pad.failed) {
         wheel_pad.failed = true;
         log_line(VISE_LOG_ERROR, "GTA6Wheel: SDL wheel buttons unavailable, axes unaffected");
     }

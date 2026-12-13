@@ -125,7 +125,15 @@ static bool pad_open(void)
     return true;
 }
 
-static bool pad_update(const Packet *p, bool allowed)
+// The bridge encodes plain POV as SDL buttons and PS + POV as stick directions.
+// Swap the two four-bit fields only after reconstructing short presses.
+static uint32_t driver_pov(uint32_t bits)
+{
+    uint32_t dpad = (bits >> 11) & 15u, camera = (bits >> 17) & 15u;
+    return (bits & ~((15u << 11) | (15u << 17))) | (dpad << 17) | (camera << 11);
+}
+
+static bool pad_update(const Packet *p, bool allowed, bool driving)
 {
     WheelPad *w = &wheel_pad;
     if (w->failed) {
@@ -152,6 +160,7 @@ static bool pad_update(const Packet *p, bool allowed)
             w->ready = !p->held;
         } else {
             bits = p->held | (w->presses ^ p->presses);
+            if (driving) bits = driver_pov(bits);
         }
         w->session = p->session;
         w->presses = p->presses;

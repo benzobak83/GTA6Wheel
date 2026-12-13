@@ -15,7 +15,7 @@ internal static class WheelButtons
             if (down[i]) result |= 1u << positions[i];
         if (pov is >= 0 and < 36000)
         {
-            // POV is in hundredths of a degree. PS + POV moves the camera.
+            // POV is in hundredths of a degree. The plugin swaps D-pad and camera for the driver.
             ReadOnlySpan<byte> directions = [1, 9, 8, 10, 2, 6, 4, 5]; // U D L R
             int sector = ((pov + 2250) / 4500) % 8;
             result |= (uint)directions[sector] << ((result & (1u << 5)) == 0 ? 11 : 17);

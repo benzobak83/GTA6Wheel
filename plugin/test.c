@@ -561,6 +561,11 @@ static void activation_test(void)
     CHECK(!buttons_allowed(&unsafe, &f.sample, NULL));
     CHECK(!on_foot(&o.s));
     CHECK(look_allowed(&o, true) && !look_allowed(&o, false));
+    for (uint32_t dir = 1; dir <= 8; dir <<= 1) {
+        CHECK(driver_pov(dir << 11) == (dir << 17));
+        CHECK(driver_pov(32u | (dir << 17)) == (32u | (dir << 11)));
+    }
+    CHECK(driver_pov(0x187ffu | (9u << 11)) == (0x187ffu | (9u << 17)));
     Observation passenger = o;
     passenger.s.driver = (Entity){0};
     CHECK(!look_allowed(&passenger, true));
@@ -742,7 +747,7 @@ int main(int argc, char **argv)
             int16_t (*axis)(void *, int) = (void *)GetProcAddress(lib, "SDL_GetGamepadAxis");
             CHECK(update && button && axis);
             Packet p = {.session=1};
-            CHECK(pad_update(&p, true));
+            CHECK(pad_update(&p, true, false));
             void *pad = open_pad(wheel_pad.id);
             CHECK(pad);
             update();
@@ -750,7 +755,7 @@ int main(int argc, char **argv)
             for (int i=0; i<17; ++i) {
                 p.held = 1u << i;
                 p.presses ^= p.held;
-                CHECK(pad_update(&p, true));
+                CHECK(pad_update(&p, true, false));
                 update();
                 for (int j=0; j<15; ++j) CHECK(button(pad,j) == (j == i && i != 4));
                 CHECK(axis(pad,4) == (i == 15 ? INT16_MAX : 0));
@@ -765,20 +770,31 @@ int main(int argc, char **argv)
             update();
             CHECK(!axis(pad,2) && !axis(pad,3));
             CHECK(pad_look(&p, true));
-            p.held = 9u << 17;
-            CHECK(pad_update(&p, true));
+            p.held = 9u << 11;
+            CHECK(pad_update(&p, true, true));
             CHECK(pad_look(&p, true));
             update();
             CHECK(axis(pad,2) > 22000 && axis(pad,3) < -22000);
-            CHECK(pad_update(&p, false));
+            CHECK(!button(pad,11) && !button(pad,14));
+            p.held = 32u | (9u << 17);
+            CHECK(pad_update(&p, true, true));
             update();
             CHECK(!axis(pad,2) && !axis(pad,3));
-            CHECK(pad_update(&p, true) && !wheel_pad.sent);
+            CHECK(button(pad,11) && button(pad,14));
+            p.held = 9u << 17;
+            CHECK(pad_update(&p, true, false));
+            CHECK(pad_look(&p, true));
+            update();
+            CHECK(axis(pad,2) > 22000 && axis(pad,3) < -22000);
+            CHECK(pad_update(&p, false, false));
+            update();
+            CHECK(!axis(pad,2) && !axis(pad,3));
+            CHECK(pad_update(&p, true, false) && !wheel_pad.sent);
             p.held = 0;
-            CHECK(pad_update(&p, true));
+            CHECK(pad_update(&p, true, false));
             p.presses ^= 1;
-            CHECK(pad_update(&p, true) && wheel_pad.sent == 1);
-            CHECK(pad_update(&p, true) && !wheel_pad.sent);
+            CHECK(pad_update(&p, true, false) && wheel_pad.sent == 1);
+            CHECK(pad_update(&p, true, false) && !wheel_pad.sent);
             // Only the simulated Vodka side opened a gamepad. Exercise the
             // real SDL trigger conversion together with the actual drive step.
             void *(*lookup)(uint32_t) = (void *)GetProcAddress(lib, "SDL_GetGamepadFromID");
@@ -867,17 +883,17 @@ int main(int argc, char **argv)
                 CHECK(fabsf(steer - .5f) < .001f && !wheel_pad.gas);
             }
             p.held = 1u << 16;
-            CHECK(pad_update(&p, true));
+            CHECK(pad_update(&p, true, false));
             update();
             CHECK(axis(pad,4) == INT16_MAX && !axis(pad,5));
             p.held = 1u << 15;
-            CHECK(pad_update(&p, true));
+            CHECK(pad_update(&p, true, false));
             f.sample.brake = .51f;
             advance(&d, &f);
             update();
             CHECK(axis(pad,4) == INT16_MAX);
             p.held = 0;
-            CHECK(pad_update(&p, true));
+            CHECK(pad_update(&p, true, false));
             update();
             CHECK(abs(axis(pad,4) - 16383) <= 1);
             f.sample.brake = .02f;
@@ -892,12 +908,12 @@ int main(int argc, char **argv)
             advance(&d, &f);
             update();
             CHECK(axis(pad,4) > 16000);
-            CHECK(pad_update(&p, false));
+            CHECK(pad_update(&p, false, false));
             update();
             CHECK(!axis(pad,4) && !wheel_pad.brake);
             // Pause still permits menu buttons. Only the active trip owns the
             // brake pedal, so a pause must revoke it even if SDL stays open.
-            CHECK(pad_update(&p, true));
+            CHECK(pad_update(&p, true, false));
             advance(&d, &f);
             update();
             CHECK(axis(pad,4) > 16000);
