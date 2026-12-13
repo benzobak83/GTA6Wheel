@@ -1,0 +1,57 @@
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$root = (Get-Item -LiteralPath (Join-Path $PSScriptRoot '..')).FullName
+$artifacts = Join-Path $root 'artifacts'
+$null = New-Item -ItemType Directory -Force -Path $artifacts
+$artifacts = (Get-Item -LiteralPath $artifacts).FullName
+$stage = Join-Path $artifacts ("package-" + [Guid]::NewGuid().ToString('N'))
+$null = New-Item -ItemType Directory -Path $stage
+
+try {
+    & "$root\plugin\build.ps1"
+    $project = Join-Path $root 'launcher\GTA6Wheel.Launcher.csproj'
+    [xml]$settings = Get-Content -LiteralPath $project
+    $version = $settings.SelectSingleNode('/Project/PropertyGroup/Version').InnerText
+    $name = "GTA6Wheel-$version-preview-win-x64"
+    $publish = Join-Path $stage 'publish'
+    dotnet publish $project -c Release -r win-x64 --self-contained true -o $publish `
+        -p:PublicRelease=true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+    if ($LASTEXITCODE) { throw 'Launcher publish failed' }
+
+    $bundle = Join-Path $stage 'bundle'
+    $null = New-Item -ItemType Directory -Path $bundle
+    Copy-Item -LiteralPath "$publish\GTA6Wheel.Launcher.exe", "$root\LICENSE", "$root\THIRD-PARTY-NOTICES.md" -Destination $bundle
+    Copy-Item -LiteralPath "$publish\plugin", "$root\licenses" -Destination $bundle -Recurse
+    $readme = (Get-Content -LiteralPath "$root\README.md" -Raw -Encoding UTF8) -split '<!-- source-build -->', 2
+    Set-Content -LiteralPath "$bundle\README.md" -Value $readme[0].TrimEnd() -Encoding UTF8
+
+    $runtimeConfig = Get-Content -LiteralPath "$publish\GTA6Wheel.runtimeconfig.json" -Raw | ConvertFrom-Json
+    $runtimeVersion = ($runtimeConfig.runtimeOptions.includedFrameworks |
+        Where-Object name -eq 'Microsoft.NETCore.App').version
+    if (!$runtimeVersion) { throw 'Could not determine the bundled .NET version' }
+    $assets = Get-Content -LiteralPath "$root\launcher\obj\project.assets.json" -Raw | ConvertFrom-Json
+    $coreLicense = $assets.packageFolders.PSObject.Properties.Name | ForEach-Object {
+        Join-Path $_ "microsoft.netcore.app.runtime.win-x64\$runtimeVersion"
+    } | Where-Object { Test-Path -LiteralPath "$_\LICENSE.TXT" } | Select-Object -First 1
+    if (!$coreLicense) { throw 'Could not locate licensing files for the bundled .NET runtime' }
+    Copy-Item -LiteralPath "$coreLicense\LICENSE.TXT" -Destination "$bundle\licenses\dotnet-runtime-LICENSE.txt"
+    Copy-Item -LiteralPath "$coreLicense\THIRD-PARTY-NOTICES.TXT" -Destination "$bundle\licenses\dotnet-runtime-NOTICES.txt"
+    foreach ($component in 'winforms', 'wpf') {
+        $source = "https://raw.githubusercontent.com/dotnet/$component/v$runtimeVersion"
+        Invoke-WebRequest "$source/LICENSE.TXT" -UseBasicParsing -OutFile "$bundle\licenses\dotnet-$component-LICENSE.txt"
+        Invoke-WebRequest "$source/THIRD-PARTY-NOTICES.TXT" -UseBasicParsing -OutFile "$bundle\licenses\dotnet-$component-NOTICES.txt"
+    }
+
+    $archive = Join-Path $stage "$name.zip"
+    Compress-Archive -Path "$bundle\*" -DestinationPath $archive
+    $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+    Set-Content -LiteralPath "$stage\$name.zip.sha256" -Encoding ASCII -Value "$hash  $name.zip"
+    Move-Item -LiteralPath $archive, "$stage\$name.zip.sha256" -Destination $artifacts -Force
+    Write-Output (Join-Path $artifacts "$name.zip")
+} finally {
+    $resolved = (Get-Item -LiteralPath $stage).FullName
+    if ((Split-Path -Parent $resolved) -eq $artifacts -and
+        (Split-Path -Leaf $resolved) -match '^package-[0-9a-f]{32}$') {
+        Remove-Item -LiteralPath $resolved -Recurse -Force
+    }
+}

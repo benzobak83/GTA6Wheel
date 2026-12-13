@@ -1,0 +1,12 @@
+bin/
+obj/
+TestResults/
+.vs/
+*.user
+artifacts/
+_bmad/
+_bmad-output/
+.tracking/
+*.pdb
+*.log
+*.zip

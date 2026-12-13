@@ -1,0 +1,162 @@
+using System.Diagnostics;
+using System.IO.MemoryMappedFiles;
+using Xunit;
+
+namespace GTA6Wheel.Tests;
+
+public class DriveBridgeTests
+{
+    [Fact]
+    public void XboxAndMouseChangesDoNotInterruptTheKitButReplugDoes()
+    {
+        static (uint, uint)? Lookup(nint handle) => handle switch
+        {
+            1 or 5 => (0x044f, 0xb66e),
+            2 => (0x044f, 0xb371),
+            3 => (0x045e, 0x0b13),
+            _ => null
+        };
+        var kit = DirectInputWheel.ThrustmasterHids([new(1, 2), new(2, 2)], Lookup);
+        var withPad = DirectInputWheel.ThrustmasterHids([new(2, 2), new(3, 2), new(4, 0), new(1, 2)], Lookup);
+        Assert.False(DirectInputWheel.NeedsDeviceCheck(withPad, kit, 0xb66e));
+        Assert.False(DirectInputWheel.NeedsDeviceCheck(kit, withPad, 0xb66e));
+        Assert.True(DirectInputWheel.NeedsDeviceCheck(kit, null, 0xb66e));
+        foreach (var devices in new DirectInputWheel.RawDevice[][] {
+            [new(1, 2)], [new(2, 2)], [new(5, 2), new(2, 2)], [new(1, 2), new(2, 2), new(5, 2)] })
+        {
+            var changed = DirectInputWheel.ThrustmasterHids(devices, Lookup);
+            Assert.Throws<IOException>(() => DirectInputWheel.NeedsDeviceCheck(kit, changed, 0xb66e));
+        }
+    }
+
+    private static Calibration Kit()
+    {
+        var device = new Configuration(Guid.NewGuid(), Guid.NewGuid(),
+            [new("X", 0, 0, 1000), new("X", 0, 0, 1000, true), new("Z", 1, 0, 1000, true)],
+            Guid.NewGuid(), Guid.NewGuid());
+        var profile = new Profile(1, device, 900, [500, 0, 1000], [0, 0, 1000],
+            [1000, 0, 1000], [500, 1000, 1000], [500, 0, 0]);
+        return new Calibration(profile, device);
+    }
+
+    private readonly string name = $@"Local\GTA6Wheel.Test.{Guid.NewGuid():N}";
+
+    [Fact]
+    public void OnePublisherAndNoReuseAfterFailure()
+    {
+        using var bridge = new DriveBridge(Kit(), name);
+        Assert.Throws<IOException>(() => new DriveBridge(Kit(), name));
+        using var reader = MemoryMappedFile.OpenExisting(name, MemoryMappedFileRights.Read);
+        using var view = reader.CreateViewAccessor(0, DriveBridge.Size, MemoryMappedFileAccess.Read);
+        Assert.Equal(0L, view.ReadInt64(0));
+        long before = Stopwatch.GetTimestamp();
+        bridge.Publish(() => [250, 750, 750]);
+        Assert.Equal(2L, view.ReadInt64(0));
+        Assert.Equal(0x31573253, view.ReadInt32(8));
+        Assert.Equal(1, view.ReadInt32(12));
+        Assert.InRange(view.ReadInt64(24), before, Stopwatch.GetTimestamp());
+        Assert.Equal(Stopwatch.Frequency, view.ReadInt64(32));
+        Assert.Equal(-.5f, view.ReadSingle(40));
+        Assert.Equal(.75f, view.ReadSingle(44));
+        Assert.Equal(.25f, view.ReadSingle(48));
+        Assert.Equal(900, view.ReadInt32(52));
+        Assert.Equal(1, view.ReadInt32(56));
+        long first = view.ReadInt64(16);
+        Thread.Sleep(125);
+        bridge.Publish(() => [500, 0, 1000]);
+        Assert.NotEqual(first, view.ReadInt64(16));
+        Assert.Throws<InvalidDataException>(() => bridge.Publish(() => [0, -1, 0]));
+        Assert.Equal(0L, view.ReadInt64(0));
+    }
+
+    [Fact]
+    public void DrivingRequiresExplicitSelectionAndExclusivePublisher()
+    {
+        using (var diagnostics = new DriveBridge(Kit(), name))
+            Assert.Throws<IOException>(() => new DriveBridge(Kit(), name, drive: true));
+        using var driver = new DriveBridge(Kit(), name, drive: true);
+        using var reader = MemoryMappedFile.OpenExisting(name, MemoryMappedFileRights.Read);
+        using var view = reader.CreateViewAccessor(0, DriveBridge.Size, MemoryMappedFileAccess.Read);
+        driver.Publish(() => [500, 0, 1000]);
+        Assert.Equal(0x31443253, view.ReadInt32(8));
+        Assert.Throws<IOException>(() => new DriveBridge(Kit(), name));
+    }
+
+    [Fact]
+    public void WindowCanCancelPublishingAndReleaseTheBridge()
+    {
+        using var stop = new ManualResetEvent(false);
+        using (var bridge = new DriveBridge(Kit(), name, drive: true))
+        {
+            int calls = 0;
+            bridge.Run(() =>
+            {
+                calls++;
+                stop.Set();
+                return [500, 0, 1000];
+            }, null, stop, _ => { });
+            Assert.Equal(1, calls);
+            bridge.Run(() => throw new InvalidOperationException("Read after stop"), null, stop, _ => { });
+        }
+        using var next = new DriveBridge(Kit(), name, drive: true);
+    }
+
+    [Fact]
+    public void DrivingChangesOnlySteeringSignRegardlessOfStartupPosition()
+    {
+        using var driver = new DriveBridge(Kit(), name, drive: true);
+        using var reader = MemoryMappedFile.OpenExisting(name, MemoryMappedFileRights.Read);
+        using var view = reader.CreateViewAccessor(0, DriveBridge.Size, MemoryMappedFileAccess.Read);
+        foreach (int position in new[] { 250, 0, 500, 750, 1000, 500 })
+        {
+            double physical = (position - 500) / 500.0;
+            Assert.Equal(new Reading(physical, .75, .25), driver.Publish(() => [position, 750, 750]));
+            Assert.Equal((float)-physical, view.ReadSingle(40));
+            Assert.Equal(.75f, view.ReadSingle(44));
+            Assert.Equal(.25f, view.ReadSingle(48));
+        }
+    }
+
+    [Fact]
+    public void DelayedReadOrUnplugInvalidatesPublication()
+    {
+        using var bridge = new DriveBridge(Kit(), name);
+        using var reader = MemoryMappedFile.OpenExisting(name, MemoryMappedFileRights.Read);
+        using var view = reader.CreateViewAccessor(0, DriveBridge.Size, MemoryMappedFileAccess.Read);
+        bridge.Publish(() => [100, 0, 0]);
+        long session = view.ReadInt64(16);
+        Assert.Throws<DriveBridge.LateSampleException>(() => bridge.Publish(() => { Thread.Sleep(120); return [100, 0, 0]; }));
+        Assert.Equal(0L, view.ReadInt64(0));
+        bridge.Publish(() => [500, 0, 1000]);
+        Assert.NotEqual(session, view.ReadInt64(16));
+        Assert.Equal(4L, view.ReadInt64(0));
+        Assert.Throws<IOException>(() => bridge.Publish(() => throw new IOException("USB")));
+        Assert.Equal(0L, view.ReadInt64(0));
+    }
+
+    // plugin/test.ps1 supplies the freshly compiled C reader for this run.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PublishCalibratedAxesAndCheckNativeReaderWhenBuilt(bool drive)
+    {
+        string? executable = Environment.GetEnvironmentVariable("GTA6WHEEL_TEST_READER");
+        using var bridge = new DriveBridge(Kit(), name, drive, () => 0x10001u);
+        Assert.Equal(new Reading(-.5, .75, .25), bridge.Publish(() => [250, 750, 750]));
+        if (executable is null) return;
+        using var process = Process.Start(new ProcessStartInfo(executable, name)
+            { UseShellExecute = false, CreateNoWindow = true })!;
+        long timeout = Environment.TickCount64 + 5000;
+        try
+        {
+            while (!process.WaitForExit(2) && Environment.TickCount64 < timeout)
+                bridge.Publish(() => [250, 750, 750]);
+            Assert.True(process.HasExited);
+            Assert.Equal(0, process.ExitCode);
+        }
+        finally
+        {
+            if (!process.HasExited) { process.Kill(); process.WaitForExit(); }
+        }
+    }
+}

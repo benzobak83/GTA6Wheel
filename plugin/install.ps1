@@ -1,0 +1,54 @@
+param(
+    [Parameter(Mandatory=$true)][string]$VodkaRoot,
+    [switch]$Remove
+)
+$ErrorActionPreference = 'Stop'
+$root = (Get-Item -LiteralPath $VodkaRoot).FullName
+$plugins = Get-Item -LiteralPath (Join-Path $root 'plugins')
+if (!$plugins.PSIsContainer -or ($plugins.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+    throw 'Expected a local plugins directory'
+}
+if (Get-Process -Name vodka -ErrorAction SilentlyContinue) { throw 'Close the game first' }
+$path = Join-Path $plugins.FullName 'GTA6Wheel.asi'
+$receipt = "$path.sha256"
+$parked = Join-Path $plugins.FullName '.disabled'
+if ((Test-Path -LiteralPath $parked) -and
+    ((Get-Item -Force -LiteralPath $parked).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+    throw 'Unexpected disabled folder link'
+}
+$paths = @($path, "$path.disabled", "$path.off", (Join-Path $parked 'GTA6Wheel.asi'))
+$matchesOnDisk = @($paths | Where-Object { Test-Path -LiteralPath $_ })
+if ($Remove) {
+    $expected = [IO.File]::ReadAllText($receipt)
+    if ($expected -notmatch '^GTA6Wheel S2 [0-9A-F]{64}$') { throw 'Invalid GTA6Wheel receipt' }
+    if ($matchesOnDisk.Count -ne 1) { throw 'Missing or ambiguous plugin' }
+    $file = Get-Item -LiteralPath $matchesOnDisk[0]
+    if (($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        $expected -cne "GTA6Wheel S2 $((Get-FileHash -LiteralPath $file.FullName).Hash)") {
+        throw 'Plugin changed, refusing removal'
+    }
+    Remove-Item -LiteralPath $file.FullName
+    Remove-Item -LiteralPath $receipt
+    Write-Output 'Removed GTA6Wheel'
+    return
+}
+$launcher = Get-Item -LiteralPath (Join-Path $root 'vodka-launcher.exe')
+if ($launcher.VersionInfo.ProductVersion -ne '0.7.0' -or
+    (Get-FileHash -LiteralPath (Join-Path $root 'vodka.exe')).Hash -ne
+    'F2B06D8BCC588EC130666E1B19244B726EBD2D172A4820AAA7F4288450E1C41D' -or
+    !(Test-Path -LiteralPath (Join-Path $root 'vise_core.dll') -PathType Leaf)) {
+    throw 'Expected the verified Vodka 0.7.0 build with VISE'
+}
+if ($matchesOnDisk.Count -or (Test-Path -LiteralPath $receipt)) { throw 'Existing plugin or receipt. No changes.' }
+$source = Join-Path $PSScriptRoot 'bin\GTA6Wheel.asi'
+$hash = (Get-FileHash -LiteralPath $source).Hash
+$bytes = [Text.Encoding]::ASCII.GetBytes("GTA6Wheel S2 $hash")
+$stream = [IO.File]::Open($receipt, [IO.FileMode]::CreateNew)
+try {
+    try { $stream.Write($bytes, 0, $bytes.Length) } finally { $stream.Dispose() }
+    [IO.File]::Copy($source, $path, $false)
+} catch {
+    Remove-Item -LiteralPath $receipt
+    throw
+}
+Write-Output "Installed GTA6Wheel S2 ($hash)"

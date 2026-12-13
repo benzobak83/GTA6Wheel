@@ -1,0 +1,29 @@
+name: Windows build and tests
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Zig
+        shell: pwsh
+        run: |
+          python -m pip install ziglang==0.15.2
+          $zig = python -c "import pathlib, ziglang; print(pathlib.Path(ziglang.__file__).with_name('zig.exe'))"
+          "ZIG_EXE=$zig" >> $env:GITHUB_ENV
+      - name: Build and test the bridge and plugin
+        shell: pwsh
+        run: ./plugin/test.ps1
+      - name: Build the launcher
+        run: dotnet build launcher -c Release

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Keep DirectInput effect commands outside the passive S1 assembly. -->
+    <Compile Remove="ForceDevice.cs;force/**/*.cs" />
+    <ProjectReference Include="force/GTA6Wheel.Force.csproj" />
+    <PackageReference Include="Vortice.DirectInput" Version="3.8.3" />
+    <InternalsVisibleTo Include="GTA6Wheel.Tests" />
+    <InternalsVisibleTo Include="GTA6Wheel.Launcher" />
+  </ItemGroup>
+</Project>
