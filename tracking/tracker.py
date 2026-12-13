@@ -73,8 +73,9 @@ class Controller:
 
     def reset(self):
         self.filtered = np.zeros(2)
-        self.last = self.started = None
-        self.armed = False
+        self.last = None
+        self.started = [None, None]
+        self.armed = [False, False]
 
     def update(self, sample, now):
         if sample is None:
@@ -88,25 +89,50 @@ class Controller:
         delta = sample - self.center
         eye = np.clip(delta[:2] * self.scale, -1.2, 1.2)
         head = np.clip(delta[2:] / [.16, .12], -1.5, 1.5)
-        target = (s["eyes"] * eye + s["head"] * head) / 100
+        # Looking back at the monitor while turning one's head produces an
+        # opposing iris displacement. Keep deliberate head turns effective.
+        gaze = s["eyes"] * eye / 100
+        turn = s["head"] * head / 100
+        opposition = (gaze * turn < 0) & (abs(turn) > .35)
+        target = turn + np.where(opposition, gaze * .25, gaze)
         self.filtered += (target - self.filtered) * (1 - math.exp(-1000 * dt / s["smooth"]))
         dead = s["dead"] / 100
-        if not self.armed:
-            self.armed = max(abs(target)) < dead
+        # A persistent pitch offset must never consume the yaw pulse or
+        # prevent it from rearming. Require neutral independently per axis.
+        excess = np.zeros(2)
+        for i in range(2):
+            if not self.armed[i]:
+                if abs(target[i]) < dead:
+                    self.armed[i] = True
+                    self.filtered[i] = target[i]
+                continue
+            # Release promptly at neutral, without a residual turn from
+            # the smoothing filter. Do not send the old sign on reversal.
+            if abs(target[i]) < dead * .6 or target[i] * self.filtered[i] < 0:
+                self.filtered[i] = 0
+                self.started[i] = None
+                continue
+            amount = abs(self.filtered[i]) - dead
+            if amount <= 0:
+                self.started[i] = None
+                continue
+            if self.started[i] is None:
+                self.started[i] = now
+            if (now - self.started[i]) * 1000 >= s["pulse"]:
+                self.armed[i] = False
+                self.started[i] = None
+                continue
+            excess[i] = amount / (1 - dead)
+        length = np.linalg.norm(excess)
+        if not length:
             return 0, 0
-        excess = np.maximum(0, abs(self.filtered) - dead) / (1 - dead)
-        if not excess.any():
-            self.started = None
-            return 0, 0
-        if self.started is None:
-            self.started = now
-        if (now - self.started) * 1000 >= s["pulse"]:
-            self.armed = False
-            self.started = None
-            return 0, 0
-        magnitude = min(1., np.linalg.norm(excess))
-        speed = .21 + (s["speed"] / 100 - .21) * magnitude
-        axes = np.sign(self.filtered) * excess * (32767 * speed / np.linalg.norm(excess))
+        # Reach the selected stick speed near the calibrated screen edge.
+        # Suppress small cross-axis errors instead of steering diagonally.
+        direction = np.sign(self.filtered) * excess**2
+        limit = s["speed"] / 100
+        floor = min(.40, limit * .85)
+        speed = floor + (limit - floor) * min(1., length / .35)
+        axes = direction * (32767 * speed / np.linalg.norm(direction))
         return tuple(np.rint(axes).astype(int))
 
 

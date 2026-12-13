@@ -6,6 +6,12 @@ TestResults/
 artifacts/
 .tracking/
 __pycache__/
+.venv/
+.env
+*.pyc
+profile.json
+look-v1.json
+force-*.csv
 _bmad/
 _bmad-output/
 *.pdb

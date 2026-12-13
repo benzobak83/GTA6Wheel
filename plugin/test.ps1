@@ -7,7 +7,7 @@ $null = New-Item -ItemType Directory -Path $log
 $oldLog = $env:GTA6WHEEL_TEST_LOG
 try {
     $env:GTA6WHEEL_TEST_LOG = $log
-    & $reader (Join-Path $bin 'GTA6Wheel.asi')
+    & $reader (Join-Path $bin 'GTA6Wheel.Test.dll')
     if ($LASTEXITCODE) { throw 'Mock VISE tests failed' }
 } finally {
     $env:GTA6WHEEL_TEST_LOG = $oldLog

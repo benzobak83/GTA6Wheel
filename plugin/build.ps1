@@ -6,12 +6,7 @@ $bin = Join-Path $PSScriptRoot 'bin'
 $null = New-Item -ItemType Directory -Force -Path $bin
 $sdk = Join-Path $bin 'vise.h'
 if (!(Test-Path -LiteralPath $sdk)) {
-    $local = Join-Path $env:TEMP 'vodka-wheel-research-1213\vise.h'
-    if (Test-Path -LiteralPath $local) {
-        Copy-Item -LiteralPath $local -Destination $sdk
-    } else {
-        Invoke-WebRequest "https://raw.githubusercontent.com/letilav0/VISE/$revision/sdk/include/vise.h" -OutFile $sdk -UseBasicParsing
-    }
+    Invoke-WebRequest "https://raw.githubusercontent.com/letilav0/VISE/$revision/sdk/include/vise.h" -OutFile $sdk -UseBasicParsing
 }
 if ((Get-FileHash -LiteralPath $sdk).Hash -ne $hash) { throw 'Unexpected VISE SDK hash' }
 $zig = $env:ZIG_EXE
@@ -27,7 +22,10 @@ try {
     if ($LASTEXITCODE) { throw 'ASI build failed' }
     Copy-Item -LiteralPath GTA6Wheel.dll -Destination GTA6Wheel.asi -Force
     if ($Tests) {
-        & $zig @cc -O0 ../test.c ../drive.c -o test.exe
+        # Neither the mock host nor its plugin may use the live game's IPC objects.
+        & $zig @cc -DGTA6WHEEL_MOCK -O2 -shared ../wheel.c ../drive.c -o GTA6Wheel.Test.dll
+        if ($LASTEXITCODE) { throw 'Mock plugin build failed' }
+        & $zig @cc -DGTA6WHEEL_MOCK -O0 ../test.c ../drive.c -o test.exe
         if ($LASTEXITCODE) { throw 'Test build failed' }
     }
 } finally { Pop-Location }

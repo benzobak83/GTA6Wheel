@@ -10,9 +10,16 @@
 #include "wheel_pad.h"
 
 #define VIEW(s) (vise_str_view_t){s, sizeof(s)-1}
-#define VERSION_STRING "0.9.1"
+#define VERSION_STRING "0.9.2"
+#ifdef GTA6WHEEL_MOCK
+#define BRIDGE "Local\\GTA6Wheel.Mock.S2.v1"
+#define TELEMETRY "Local\\GTA6Wheel.Mock.S3.v1"
+#define PLUGIN_MUTEX L"Local\\GTA6Wheel.Mock.S2.plugin"
+#else
 #define BRIDGE "Local\\GTA6Wheel.S2.v1"
 #define TELEMETRY "Local\\GTA6Wheel.S3.v1"
+#define PLUGIN_MUTEX L"Local\\GTA6Wheel.S2.plugin"
+#endif
 #define STEERING 0x74D5E091
 #define THROTTLE 0xEA0151DC
 #define BRAKE 0x0E83633C
@@ -514,6 +521,13 @@ static bool on_foot(const Signals *s)
         s->visible == 1 && s->gameplay == 1 && s->pause == 0;
 }
 
+// fresh includes buttons_allowed, valid frame and timing. Camera input is
+// independent of pedal arming and WASD, just like manual PS + POV.
+static bool look_allowed(const Observation *o, bool fresh)
+{
+    return fresh && (on_foot(&o->s) || gate(o) == NULL);
+}
+
 static void VISE_CALL tick(void *user, double dt)
 {
     (void)user;
@@ -544,7 +558,8 @@ static void VISE_CALL tick(void *user, double dt)
     const char *prior_timing = drive.timing;
     const char *state = step(&drive, &frame, direct, record);
     bool fresh = allowed && !bridge && o.valid_frame && !strcmp(drive.timing, "ok");
-    if (!pad_look(&p, fresh && drive.active && wheel_pad.host_open))
+    bool tracking = p.pad_magic == LOOK_MAGIC && look_allowed(&o, fresh);
+    if (!pad_look(&p, tracking))
         log_line(VISE_LOG_ERROR, "GTA6Wheel: camera axis unavailable");
     if (share_pressed(&share, &p, fresh && s.pause == 0 && s.playing == 1 &&
                       s.visible == 1 && s.gameplay == 1)) share_camera();
@@ -572,7 +587,7 @@ static void VISE_CALL tick(void *user, double dt)
         "mps=%.3f stockSteer/Throttle/Brake=%.3f/%.3f/%.3f "
         "bridge=%s session=%llx profile=v%u-%08x deg=%u usb=%u ageMs=%.1f axes=%.3f/%.3f/%.3f "
         "sentSteer/Throttle=%.3f/%.3f padId=%u buttons=%06x brakeRoute=%s pedalLT=%.3f "
-        "gasRoute=%s pedalRT=%.3f walk=%d/%d",
+        "gasRoute=%s pedalRT=%.3f walk=%d/%d tracking=%d look=%d/%d",
         now, o.frame, state, drive.timing, tick_interval*1000.0/frequency,
         frame_interval*1000.0/frequency, blocked ? blocked : "open",
         s.focus, s.overlay, s.pause, s.loading, s.switching, s.cutscene,
@@ -587,7 +602,7 @@ static void VISE_CALL tick(void *user, double dt)
         drive.active ? drive.last_throttle : NAN, wheel_pad.id, wheel_pad.sent,
         !drive.active || !drive.last_brake ? "idle" : wheel_pad.brake ? "L2" : "brake-axis",
         wheel_pad.brake, !drive.active ? "idle" : isnan(drive.last_throttle) ? "R2" : "direct",
-        wheel_pad.gas, wheel_pad.walk_x, wheel_pad.walk_y);
+        wheel_pad.gas, wheel_pad.walk_x, wheel_pad.walk_y, tracking, wheel_pad.look_x, wheel_pad.look_y);
 }
 
 VISE_PLUGIN_ENTRY(const vise_host_api_v1 *api, vise_plugin_info_v1 *info)
@@ -610,7 +625,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1 *api, vise_plugin_info_v1 *info)
     LARGE_INTEGER hz;
     if (!QueryPerformanceFrequency(&hz) || hz.QuadPart <= 0) return VISE_ERR_UNAVAILABLE;
     frequency = hz.QuadPart;
-    HANDLE lock = CreateMutexW(NULL, FALSE, L"Local\\GTA6Wheel.S2.plugin");
+    HANDLE lock = CreateMutexW(NULL, FALSE, PLUGIN_MUTEX);
     if (!lock || GetLastError() == ERROR_ALREADY_EXISTS) {
         if (lock) CloseHandle(lock);
         log_line(VISE_LOG_ERROR, "GTA6Wheel blocked: plugin conflict");

@@ -1,6 +1,6 @@
 name: Windows build and tests
 
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 
 permissions:
   contents: read
@@ -27,3 +27,19 @@ jobs:
         run: ./plugin/test.ps1
       - name: Build the launcher
         run: dotnet build launcher -c Release
+      - name: Install eye tracking dependencies
+        run: python -m pip install -r tracking/requirements.txt
+      - name: Test gaze and head tracking with a simulated camera
+        run: python -m unittest discover -s tracking
+      - name: Build portable Windows archive
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+        run: ./scripts/package-release.ps1
+      - name: Save archive and SHA-256
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: GTA6Wheel-win-x64
+          path: |
+            artifacts/GTA6Wheel-*.zip
+            artifacts/GTA6Wheel-*.zip.sha256
+          if-no-files-found: error

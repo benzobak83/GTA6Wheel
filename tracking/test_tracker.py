@@ -48,6 +48,52 @@ class TrackingTests(unittest.TestCase):
             self.assertEqual(c.update(points()[4], i / 30), (0, 0))
         self.assertGreater(c.update(points()[5], 1.8)[0], 0)
 
+    def test_vertical_offset_never_locks_horizontal_look(self):
+        c = self.controller
+        c.update(points()[7], 0)
+        for i in range(1, 13):
+            x, y = c.update(points()[8], i / 30)
+        self.assertGreater(x, 15000)
+        self.assertEqual(y, 0)
+        for i in range(13, 30):
+            self.assertEqual(c.update(points()[7], i / 30), (0, 0))
+        for i in range(30, 42):
+            x, y = c.update(points()[6], i / 30)
+        self.assertLess(x, -15000)
+        self.assertEqual(y, 0)
+
+    def test_expired_pitch_does_not_consume_yaw_pulse(self):
+        c = self.controller
+        c.update(points()[4], 0)
+        for i in range(1, 26):
+            out = c.update(points()[7], i / 30)
+        self.assertEqual(out, (0, 0))
+        for i in range(26, 38):
+            x, y = c.update(points()[8], i / 30)
+        self.assertGreater(x, 15000)
+        self.assertEqual(y, 0)
+
+    def test_turning_head_while_looking_back_at_screen(self):
+        c = self.controller
+        c.update(points()[4], 0)
+        for i in range(1, 12):
+            x, y = c.update(np.array([.08, 0, .14, 0]), i / 30)
+        self.assertGreater(x, 15000)
+        self.assertEqual(y, 0)
+
+    def test_sensitivity_and_speed_limits_still_apply(self):
+        c = self.controller
+        self.settings.update(eyes=0, head=0)
+        c.update(points()[4], 0)
+        for i in range(1, 10):
+            self.assertEqual(c.update(np.array([.08, .045, .16, .12]), i / 30), (0, 0))
+        self.settings.update(eyes=150, speed=25)
+        for i in range(10, 20):
+            out = c.update(points()[8], i / 30)
+            self.assertLessEqual(np.linalg.norm(out), 32767 * .25 + 1)
+        self.assertGreater(min(out), 0)
+        self.assertEqual(c.update(points()[4], 20 / 30), (0, 0))
+
     def test_poor_calibration_keeps_head_input(self):
         c = Controller(self.settings, np.zeros((9, 4)))
         self.assertFalse(c.usable.any())

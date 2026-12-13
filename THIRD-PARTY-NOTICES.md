@@ -8,3 +8,7 @@
 - The self-contained archive includes Microsoft .NET and Windows Desktop components. Their licenses and notices are included in the archive under `licenses/`. [Runtime](https://github.com/dotnet/runtime) · [Windows Forms](https://github.com/dotnet/winforms) · [WPF](https://github.com/dotnet/wpf).
 
 SDL3 is supplied by the Vodka installation. GTA6Wheel uses its virtual joystick API. [SDL source and license](https://github.com/libsdl-org/SDL).
+
+## Optional gaze and head tracking
+
+The optional installer downloads the Python packages listed in [tracking/requirements.txt](tracking/requirements.txt) into the local `.tracking` environment. Each package includes its own license information. The archive contains the GTA6Wheel tracking scripts and dependency list. [MediaPipe](https://pypi.org/project/mediapipe/0.10.21/) · [OpenCV](https://pypi.org/project/opencv-contrib-python/4.11.0.86/) · [cv2-enumerate-cameras](https://pypi.org/project/cv2-enumerate-cameras/1.4.0/) · [NumPy](https://pypi.org/project/numpy/1.26.4/) · [Pillow](https://pypi.org/project/pillow/11.3.0/) · [JAX](https://pypi.org/project/jax/0.7.1/) · [jaxlib](https://pypi.org/project/jaxlib/0.7.1/).
