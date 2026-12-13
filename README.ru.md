@@ -1,4 +1,4 @@
-# GTA6Wheel
+# GTA6Wheel — руль, педали и обратная связь для GTA VI
 
 [English](README.md)
 
