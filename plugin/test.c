@@ -18,8 +18,10 @@ static int mock_class = 1, mock_car, model_checks;
 static bool bad_damage;
 static uint64_t mock_model = 0xFEED12341234;
 static float camera_yaw, camera_pitch;
+static float nose[3] = {0, 1, 0};
 static int camera_writes;
 static bool testing_pose;
+static int first_person;
 
 static void logger(void *u, vise_log_level_t level, vise_str_view_t msg)
 {
@@ -73,12 +75,18 @@ static vise_status_t native(void *u, uint64_t hash, vise_native_ctx_v1 *c)
     uint64_t *a = c->args, *r = c->returns;
     c->return_count = 1;
     switch (hash) {
+    case FIRST_PERSON_ACTIVE:
+        CHECK(testing_pose && c->arg_count == 0);
+        r[0] = first_person;
+        break;
     case GET_LOOK_YAW:
     case GET_LOOK_PITCH:
         CHECK(testing_pose && c->arg_count == 0);
         memcpy(r, hash == GET_LOOK_YAW ? &camera_yaw : &camera_pitch, sizeof(float));
         break;
+    case SET_COCKPIT_POSE:
     case SET_LOOK_POSE:
+        CHECK(hash == (first_person ? SET_COCKPIT_POSE : SET_LOOK_POSE));
         CHECK(testing_pose && c->arg_count == 3 && !a[2]);
         memcpy(&camera_yaw, a, sizeof(float));
         memcpy(&camera_pitch, a + 1, sizeof(float));
@@ -130,7 +138,7 @@ static vise_status_t native(void *u, uint64_t hash, vise_native_ctx_v1 *c)
     case 0xA44F6468DBED263FULL:
         CHECK(c->arg_count == 2 && a[0] == 20 && a[1] == 21);
         c->return_count = 2;
-        memcpy(r, (float[]){0,1,0}, 12);
+        memcpy(r, nose, 12);
         motion_reads++;
         break;
     case 0x95BE623A0D24F67EULL:
@@ -549,7 +557,9 @@ static void share_test(void)
 static void pose_test(void)
 {
     host = &mock;
+    direct_look = true;
     testing_pose = true;
+    Entity car = {20, 21};
     Packet p = {.pad_magic=PAD_MAGIC, .pose_magic=POSE_MAGIC, .yaw_cd=-7500, .pitch_cd=1200};
     CHECK(pose_enabled(&p, true) && !pose_enabled(&p, false));
     p.held = 32;
@@ -562,23 +572,211 @@ static void pose_test(void)
     p.pose_magic = 0;
     CHECK(!pose_enabled(&p, true));
     p.pose_magic = POSE_MAGIC;
-    CHECK(apply_pose(&p, 1.f/30) && camera_yaw > .2f && camera_yaw < .22f);
-    for (int i=0; i<120; ++i) CHECK(apply_pose(&p, 1.f/30));
+    CHECK(apply_pose(&p, car, 1.f/30) && camera_yaw > .26f && camera_yaw < .27f);
+    for (int i=0; i<120; ++i) CHECK(apply_pose(&p, car, 1.f/30));
     CHECK(fabsf(camera_yaw - 1.308997f) < .0001f && fabsf(camera_pitch + .20944f) < .0001f);
     p.yaw_cd = 7500;
-    for (int i=0; i<30; ++i) CHECK(apply_pose(&p, 1.f/30));
+    for (int i=0; i<30; ++i) CHECK(apply_pose(&p, car, 1.f/30));
     CHECK(fabsf(camera_yaw + 1.308997f) < .0001f);
     p.yaw_cd = p.pitch_cd = 0;
     CHECK(pose_enabled(&p, true));
-    for (int i=0; i<20; ++i) CHECK(apply_pose(&p, 1.f/30));
+    for (int i=0; i<20; ++i) CHECK(apply_pose(&p, car, 1.f/30));
     CHECK(fabsf(camera_yaw) < .0001f && fabsf(camera_pitch) < .0001f);
     camera_yaw = NAN;
-    CHECK(!apply_pose(&p, .03f) && camera_writes == 171);
+    CHECK(!apply_pose(&p, car, .03f) && camera_writes == 171);
     camera_yaw = 1.90f;
     p.yaw_cd = 11000;
-    CHECK(apply_pose(&p, 1.f/30) && camera_yaw < 1.90f);
+    CHECK(apply_pose(&p, car, 1.f/30) && camera_yaw < 1.90f);
     p.yaw_cd = 11001;
     CHECK(!pose_enabled(&p, true));
+    first_person = 1;
+    p.yaw_cd = 0;
+    camera_yaw = 3.14159f;
+    CHECK(apply_pose(&p, car, .033f) && camera_yaw == 0);
+    // Recorded normalized forward XY and relative camera readback from
+    // force-road / vise.log at neutral (frames 3550, 3579, 3638, 4026, 5423).
+    float replay_max = 0;
+    static const float replay[][3] = {
+        {-.0619030f, .9980822f, .062f}, {-.1106067f, .9938643f, .104f},
+        {-.6135037f, .7896919f, .643f}, {-.9826157f, .1856513f, 1.384f},
+        {-.3075537f, -.9515307f, 1.910f}
+    };
+    for (size_t i = 0; i < sizeof replay / sizeof replay[0]; ++i) {
+        nose[0] = replay[i][0];
+        nose[1] = replay[i][1];
+        camera_yaw = replay[i][2];
+        view.active = false; // Each recording starts a separate centre acquisition.
+        CHECK(apply_pose(&p, car, .033f));
+        printf("cockpit neutral: course=%.2f read=%.2f command=%.2f degrees\n",
+            atan2f(-nose[0], nose[1])*57.29578f, replay[i][2]*57.29578f, camera_yaw*57.29578f);
+        replay_max = fmaxf(replay_max, fabsf(camera_yaw));
+    }
+    CHECK(replay_max < .0001f);
+    p.yaw_cd = 4500;
+    for (int i=0; i<40; ++i) CHECK(apply_pose(&p, car, .033f));
+    CHECK(fabsf(camera_yaw + .785398f) < .0001f);
+    nose[0] = 0;
+    nose[1] = 1;
+    first_person = 0;
+    camera_yaw = 0;
+    p.yaw_cd = 0;
+    CHECK(apply_pose(&p, car, .033f) && camera_yaw == 0);
+    p.yaw_cd = 5000;
+    CHECK(update_pose(&p, car, true, .033f) && view.active && pose_status == 1);
+    int writes = camera_writes;
+    p.pose_magic = 0;
+    testing_pose = false; // Any call to camera natives now fails the mock.
+    camera_yaw = 1.2f;
+    camera_pitch = -.3f;
+    CHECK(!update_pose(&p, car, true, 0));
+    CHECK(!view.active && !view.yaw && !view.pitch && !pose_status);
+    CHECK(!update_pose(&p, car, true, .033f));
+    CHECK(camera_writes == writes && camera_yaw == 1.2f && camera_pitch == -.3f);
+    direct_look = false;
+    testing_pose = true;
+    wheel_pad = (WheelPad){.ready=true, .stick=axes};
+    p.pose_magic = POSE_MAGIC;
+    camera_yaw = 0;
+    CHECK(update_pose(&p, car, true, .033f) && view.stick_x > 0 && !view.stick_y);
+    camera_yaw = -.872665f;
+    CHECK(update_pose(&p, car, true, .033f) && !view.stick_x);
+    p.yaw_cd = 0;
+    for (int i=0; i<10; ++i) {
+        float old = camera_yaw;
+        CHECK(update_pose(&p, car, true, .033f) && !view.stick_x);
+        CHECK(camera_yaw >= old && camera_yaw <= 0 && camera_pitch == -.3f);
+    }
+    CHECK(view.resting && camera_yaw == 0);
+    writes = camera_writes;
+    camera_yaw = .1f;
+    CHECK(update_pose(&p, car, true, .033f) && !view.stick_x && camera_writes == writes);
+    p.pitch_cd = 1500;
+    camera_pitch = 0;
+    CHECK(update_pose(&p, car, true, .033f) && view.stick_y > 0);
+    camera_pitch = -.25f;
+    p.pitch_cd = 0;
+    for (int i=0; i<10; ++i) CHECK(update_pose(&p, car, true, .033f));
+    CHECK(view.resting && camera_pitch == 0 && camera_yaw == 0);
+    writes = camera_writes;
+    p.yaw_cd = -4000;
+    CHECK(update_pose(&p, car, true, .033f) && view.stick_x < 0);
+    wheel_pad.sent = 1u << 17;
+    CHECK(!update_pose(&p, car, true, .033f) && !view.stick_x);
+    wheel_pad.sent = 0;
+    mouse_look = true;
+    mouse_sensitivity = .0015f;
+    camera_yaw = camera_pitch = 0;
+    p.yaw_cd = 5000;
+    p.pitch_cd = -1200;
+    CHECK(update_pose(&p, car, true, .034f) && view.mouse_x > 0 && view.mouse_y < 0);
+    camera_yaw = -.87f;
+    camera_pitch = .21f;
+    p.yaw_cd = p.pitch_cd = 0;
+    for (int i=0; i<30; ++i) {
+        CHECK(update_pose(&p, car, true, .034f));
+        CHECK(view.mouse_x <= 0 && view.mouse_x >= -75 && view.mouse_y >= 0);
+        camera_yaw -= view.mouse_x * mouse_sensitivity;
+        camera_pitch -= view.mouse_y * mouse_sensitivity;
+    }
+    CHECK(view.resting && fabsf(camera_yaw) < .007f && fabsf(camera_pitch) < .007f);
+    CHECK(!update_pose(&p, car, false, .034f) && !view.active);
+    first_person = 1;
+    // Recorded POV release (2569) and pitch-only tracking (3006).
+    wheel_pad.sent = 1u << 20;
+    camera_yaw = -2.526f;
+    CHECK(!update_pose(&p, car, true, .034f));
+    wheel_pad.sent = 0;
+    CHECK(update_pose(&p, car, true, .034f) && !view.mouse_x && view.resting);
+    camera_yaw = -.235f;
+    camera_pitch = 0;
+    p.pitch_cd = 314;
+    CHECK(update_pose(&p, car, true, .034f) && !view.mouse_x && view.mouse_y > 0);
+    p.pitch_cd = 0;
+    CHECK(update_pose(&p, car, true, .034f) && !view.mouse_x && view.resting);
+    p.held = 1u << 5;
+    for (int i=0; i<24; ++i) CHECK(!update_pose(&p, car, true, .034f));
+    p.held = 0;
+    CHECK(update_pose(&p, car, true, .034f) && view.mouse_x < 0);
+    CHECK(!update_pose(&p, car, false, .034f));
+    // Replay the alternating side target from frames 2467..2478.
+    const int16_t side[] = {6349,6461,6290,6484,6484,6396,6396,6259,6311,6380,6264,6291};
+    for (int mode=0; mode<=1; ++mode) {
+        first_person = mode;
+        camera_yaw = -64.47f * .01745329252f;
+        p.yaw_cd = 6449;
+        CHECK(update_pose(&p, car, true, .034f));
+        int motion = 0;
+        for (size_t j=0; j<sizeof side/sizeof *side; ++j) {
+            p.yaw_cd = side[j];
+            CHECK(update_pose(&p, car, true, .034f));
+            motion += abs(view.mouse_x);
+            camera_yaw -= view.mouse_x * mouse_sensitivity;
+        }
+        printf("side target replay: first=%d mouse travel=%d (recorded 37)\n", mode, motion);
+        CHECK(motion < 24);
+        CHECK(!update_pose(&p, car, false, .034f));
+    }
+    for (int sign = -1; sign <= 1; sign += 2) {
+        p.yaw_cd = -sign * 5933;
+        const float target = sign * 5933 * .0001745329252f;
+        camera_yaw = target;
+        CHECK(update_pose(&p, car, true, .034f) && !view.mouse_x);
+        // vise.log frames 42508 and 42537, unchanged head target.
+        camera_yaw = sign * 1.024f;
+        CHECK(mouse_delta(camera_yaw - target, .034f, 4.5f) == -sign * 3);
+        CHECK(update_pose(&p, car, true, .034f) && !view.mouse_x);
+        camera_yaw = sign * 1.032f;
+        CHECK(update_pose(&p, car, true, .034f) && !view.mouse_x);
+        // Synthetic cockpit movement while holding the same side view.
+        for (int i=0; i<90; ++i) {
+            camera_yaw = target + .02f * sinf(i * .9f);
+            CHECK(update_pose(&p, car, true, .034f) && !view.mouse_x);
+        }
+        // Persistent drift must still be corrected.
+        camera_yaw = target + .03f;
+        for (int i=0; i<45; ++i) {
+            CHECK(update_pose(&p, car, true, .034f));
+            camera_yaw -= view.mouse_x * mouse_sensitivity;
+        }
+        CHECK(fabsf(camera_yaw - target) < .007f);
+        // Simulate a continuous pull towards centre, including one extra
+        // frame of mouse latency. A fixed target must not cause pulses.
+        for (int fps=26; fps<=30; fps+=4) {
+            float dt = 1.f / fps, low = 10.f, high = -10.f;
+            int pending = 0;
+            for (int i=0; i<fps*5; ++i) {
+                CHECK(update_pose(&p, car, true, dt));
+                camera_yaw -= pending * mouse_sensitivity + sign * .26179939f * dt;
+                pending = view.mouse_x;
+                if (i >= fps*2) {
+                    low = fminf(low, camera_yaw);
+                    high = fmaxf(high, camera_yaw);
+                }
+            }
+            printf("cockpit pull: fps=%d target=%.2f range=%.3f degrees\n",
+                fps, target*57.29578f, (high-low)*57.29578f);
+            CHECK(high-low < .005f);
+            camera_yaw -= pending * mouse_sensitivity;
+            for (int i=0; i<fps*2; ++i) {
+                CHECK(update_pose(&p, car, true, dt));
+                camera_yaw -= view.mouse_x * mouse_sensitivity;
+            }
+            CHECK(fabsf(camera_yaw - target) < .007f);
+        }
+        p.yaw_cd += sign * 300;
+        CHECK(update_pose(&p, car, true, .034f) && sign * view.mouse_x > 0);
+        p.yaw_cd = 0;
+        for (int i=0; i<32; ++i) {
+            CHECK(update_pose(&p, car, true, .034f));
+            camera_yaw -= view.mouse_x * mouse_sensitivity;
+        }
+        CHECK(view.resting && fabsf(camera_yaw) < .007f && !view.predicting);
+        CHECK(!update_pose(&p, car, false, .034f));
+    }
+    first_person = 0;
+    mouse_look = false;
+    wheel_pad = (WheelPad){0};
+    CHECK(camera_writes == writes);
     testing_pose = false;
 }
 
@@ -744,6 +942,7 @@ static void log_test(void)
     DWORD n = GetEnvironmentVariableW(L"GTA6WHEEL_TEST_LOG", root, MAX_PATH);
     CHECK(n && n < MAX_PATH - 30);
     CHECK(SetEnvironmentVariableW(L"LOCALAPPDATA", root));
+    motion_reads = 0;
     telemetry_test();
     record(&summary, "test");
     CHECK(strstr(message, "write failed"));

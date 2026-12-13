@@ -554,6 +554,62 @@ static bool look_allowed(const Observation *o, bool fresh)
 #define GET_LOOK_YAW 0xFB7667553B540AC9ULL
 #define GET_LOOK_PITCH 0x57FC07D866552144ULL
 #define SET_LOOK_POSE 0x9DE5429C2D9AB686ULL
+#define SET_COCKPIT_POSE 0xE18B647351886512ULL
+#define FIRST_PERSON_ACTIVE 0xE391F2AC5DB3E2CBULL
+
+static bool direct_look;
+static bool mouse_look, invert_mouse_y;
+static float mouse_sensitivity;
+static unsigned camera_trace_left;
+
+// Vodka uses a flat bindings file next to the executable.
+static bool mouse_config(void)
+{
+    wchar_t path[MAX_PATH];
+    DWORD size = GetModuleFileNameW(NULL, path, MAX_PATH);
+    if (!size || size >= MAX_PATH) return false;
+    wchar_t *tail = wcsrchr(path, L'\\');
+    if (!tail || tail - path + 1 + (sizeof L"bindings.ini" / sizeof(wchar_t)) > MAX_PATH) return false;
+    wcscpy(tail + 1, L"bindings.ini");
+    FILE *file = _wfopen(path, L"r");
+    if (!file) return false;
+    int native = 0, invert = 0;
+    float sensitivity = 0;
+    char line[512];
+    while (fgets(line, sizeof line, file)) {
+        if (sscanf(line, " NativeAim = %d", &native) == 1) continue;
+        if (sscanf(line, " AimSensitivity = %f", &sensitivity) == 1) continue;
+        sscanf(line, " InvertY = %d", &invert);
+    }
+    fclose(file);
+    invert_mouse_y = invert != 0;
+    mouse_sensitivity = sensitivity;
+    return native == 1 && sensitivity >= .00005f && sensitivity <= .05f;
+}
+
+static struct {
+    bool active;
+    bool resting;
+    int first;
+    float yaw, pitch, measured;
+    float yaw_rate, pitch_rate;
+    Entity vehicle;
+    uint64_t session;
+    int16_t stick_x, stick_y;
+    bool vertical;
+    float return_time, return_duration, start_yaw, start_pitch;
+    int mouse_x, mouse_y;
+    bool predicting, horizontal;
+    float predicted_yaw, smooth_yaw;
+} view;
+
+// The bridge drops pose packets while PS is held and during calibration.
+// Only an explicit reset may take ownership from a manual camera on resume.
+static struct {
+    uint64_t session;
+    float held;
+    bool pending;
+} mouse_reset;
 
 static bool read_angle(uint64_t hash, float *angle)
 {
@@ -570,25 +626,264 @@ static bool pose_enabled(const Packet *p, bool allowed)
         abs(p->yaw_cd) <= 11000 && abs(p->pitch_cd) <= 4500;
 }
 
-static bool apply_pose(const Packet *p, float dt)
+// Exact critically damped response over one game frame. Carry velocity
+// between samples so a repeated webcam target doesn't stop a pan abruptly.
+static float follow_angle(float current, float target, float *rate, float dt)
+{
+    const float omega = 40.f;
+    const float max_rate = 7.85398163f; // 450 degrees/s
+    float error = current - target;
+    float decay = expf(-omega * dt);
+    float impulse = (*rate + omega * error) * dt;
+    float next = target + (error + impulse) * decay;
+    float speed = (*rate - omega * impulse) * decay;
+    float step = max_rate * dt;
+    next = current + fminf(step, fmaxf(-step, next - current));
+    if ((next - target) * error <= 0.f || fabsf(next - target) < .00017f) {
+        *rate = 0.f;
+        return target;
+    }
+    *rate = fminf(max_rate, fmaxf(-max_rate, speed));
+    return next;
+}
+
+static bool apply_pose(const Packet *p, Entity vehicle, float dt)
 {
     float yaw, pitch;
     if (!read_angle(GET_LOOK_YAW, &yaw) || !read_angle(GET_LOOK_PITCH, &pitch)) return false;
     const float rad = 0.0001745329252f; // pi / 18000
-    // Limit catch-up after manual look, refocus or a lost face. Read the
-    // actual angle each frame, so the turn stops at the requested position.
-    float step = fminf(.05f, fmaxf(.001f, dt)) * 6.283185307f;
+    int first = scalar(FIRST_PERSON_ACTIVE, 0, NULL);
+    if (first != 0 && first != 1) return false;
+    if (!exists(vehicle)) return false;
+    yaw = remainderf(yaw, 6.283185307f);
+    view.measured = yaw;
+    // Slew the last command, not the game's moving camera. A rear-facing
+    // readback (including +/- pi wrap) must never seed a forward look.
+    if (view.active && view.first == first && view.vehicle.a == vehicle.a && view.vehicle.b == vehicle.b) {
+        // After one centred write let the cockpit follow the car naturally.
+        // Reasserting zero every tick fights the game's steering motion.
+        if (view.resting && !p->yaw_cd && !p->pitch_cd) return true;
+        yaw = view.yaw;
+        pitch = view.pitch;
+    } else {
+        view.yaw_rate = view.pitch_rate = 0;
+        if (first || fabsf(yaw) > 11000 * rad) yaw = pitch = 0;
+    }
+    float elapsed = fminf(.05f, fmaxf(.001f, dt));
     // Crossing from one mirror to the other must pass through forward,
     // even when both user limits exceed 90 degrees.
-    yaw = remainderf(yaw, 6.283185307f);
-    float dx = -p->yaw_cd * rad - yaw;
-    float dy = -p->pitch_cd * rad - pitch;
-    yaw += fminf(step, fmaxf(-step, dx));
-    pitch += fminf(step, fmaxf(-step, dy));
-    uint64_t args[3] = {0}; // blend = 0; filtering is in the tracker
+    yaw = follow_angle(yaw, -p->yaw_cd * rad, &view.yaw_rate, elapsed);
+    pitch = follow_angle(pitch, -p->pitch_cd * rad, &view.pitch_rate, elapsed);
+    uint64_t args[3] = {0}; // No additional native blend.
+    // On this build the cockpit native takes the offset directly. Adding
+    // vehicle heading reproduced the course-dependent drift in vise.log.
     memcpy(&args[0], &yaw, sizeof yaw);
     memcpy(&args[1], &pitch, sizeof pitch);
-    return invoke(SET_LOOK_POSE, 3, args, 0, NULL);
+    view.active = invoke(first ? SET_COCKPIT_POSE : SET_LOOK_POSE, 3, args, 0, NULL);
+    view.resting = view.active && first && !p->yaw_cd && !p->pitch_cd && yaw == 0 && pitch == 0;
+    view.first = first;
+    view.vehicle = vehicle;
+    view.yaw = yaw;
+    view.pitch = pitch;
+    return view.active;
+}
+
+// SDL right/down are positive. Game relative heading/pitch are left/up.
+// Slow down before reaching the target, allowing one frame of stick latency.
+static float stick_demand(float error, float motion, float dt, bool moving)
+{
+    const float degree = .01745329252f;
+    if (fabsf(error) < (moving ? .8f : 2.f) * degree) return 0;
+    float closing = fmaxf(0, copysignf(1.f, error) * motion);
+    float remaining = fabsf(error) - closing * fminf(1.5f, .045f / dt);
+    return copysignf(fmaxf(0, remaining - .6f * degree) / (38.f * degree), error);
+}
+
+// A weak stick can creep for seconds near zero. Finish a neutral return in
+// bounded time, then leave normal suspension and steering movement alone.
+static bool return_to_center(float yaw, float pitch, float dt)
+{
+    view.stick_x = view.stick_y = 0;
+    if (view.resting) return true;
+    if (!view.return_duration) {
+        view.start_yaw = yaw;
+        view.start_pitch = pitch;
+        float distance = fmaxf(fabsf(yaw), view.vertical ? fabsf(pitch) : 0.f);
+        view.return_duration = fminf(.26f, .085f + distance * .115f);
+    }
+    view.return_time += fminf(.05f, dt);
+    float t = fminf(1.f, view.return_time / view.return_duration);
+    float remaining = (1.f - t) * (1.f - t) * (1.f + 2.f * t);
+    view.yaw = view.start_yaw * remaining;
+    float elevation = view.vertical ? view.start_pitch * remaining : pitch;
+    uint64_t args[3] = {0};
+    memcpy(args, &view.yaw, sizeof(float));
+    memcpy(args + 1, &elevation, sizeof(float));
+    if (!invoke(view.first ? SET_COCKPIT_POSE : SET_LOOK_POSE, 3, args, 0, NULL)) return false;
+    view.resting = t >= 1.f;
+    if (view.resting) view.vertical = false;
+    return true;
+}
+
+static bool aim_stick(const Packet *p, Entity vehicle, float dt)
+{
+    float yaw, pitch = 0;
+    int first = scalar(FIRST_PERSON_ACTIVE, 0, NULL);
+    if ((first != 0 && first != 1) || !exists(vehicle) || !read_angle(GET_LOOK_YAW, &yaw))
+        return false;
+    bool same = view.active && view.first == first && equal(view.vehicle, vehicle) &&
+                view.session == p->session;
+    if (!same) memset(&view, 0, sizeof view);
+    bool vertical = p->pitch_cd || view.vertical;
+    // Hysteresis keeps tiny filtered tails from restarting a finished return.
+    int tolerance = view.resting || view.return_duration ? 100 : 35;
+    bool neutral = abs(p->yaw_cd) <= tolerance && abs(p->pitch_cd) <= tolerance;
+    if ((vertical || (neutral && !view.resting)) && !read_angle(GET_LOOK_PITCH, &pitch)) return false;
+    yaw = remainderf(yaw, 6.283185307f);
+    if (neutral) {
+        view.active = true;
+        view.first = first;
+        view.session = p->session;
+        view.vehicle = vehicle;
+        view.measured = yaw;
+        view.pitch = pitch;
+        return return_to_center(yaw, pitch, dt);
+    }
+    view.return_duration = view.return_time = 0;
+    view.resting = false;
+    const float rad = .0001745329252f;
+    float x = stick_demand(yaw + p->yaw_cd * rad,
+        same ? remainderf(view.measured - yaw, 6.283185307f) : 0, dt, view.stick_x != 0);
+    float y = vertical ? stick_demand(pitch + p->pitch_cd * rad,
+        view.vertical ? view.pitch - pitch : 0, dt, view.stick_y != 0) : 0;
+    // Compensate for the game's stick dead zone once, along the requested vector.
+    float length = hypotf(x, y);
+    float scale = length > 0 ? INT16_MAX * (.22f + .78f * fminf(1.f, length)) / length : 0;
+    view.stick_x = (int16_t)lroundf(x * scale);
+    view.stick_y = (int16_t)lroundf(y * scale);
+    view.vertical = vertical;
+    view.active = true;
+    view.first = first;
+    view.session = p->session;
+    view.vehicle = vehicle;
+    view.measured = yaw;
+    view.pitch = pitch;
+    view.yaw = -p->yaw_cd * rad;
+    return true;
+}
+
+static int mouse_delta(float error, float dt, float limit)
+{
+    // Closed-loop motion with a speed cap. Never jump to an absolute pose.
+    if (fabsf(error) < .006f) return 0;
+    float move = error * (1.f - expf(-dt / .085f));
+    float step = limit * dt;
+    return (int)lroundf(fminf(step, fmaxf(-step, move)) / mouse_sensitivity);
+}
+
+static bool aim_mouse(const Packet *p, Entity vehicle, float dt)
+{
+    int first = scalar(FIRST_PERSON_ACTIVE, 0, NULL);
+    float yaw, pitch = 0;
+    if ((first != 0 && first != 1) || !exists(vehicle) || !read_angle(GET_LOOK_YAW, &yaw))
+        return false;
+    if (view.first != first || !equal(view.vehicle, vehicle) || view.session != p->session)
+        memset(&view, 0, sizeof view);
+    view.first = first;
+    view.vehicle = vehicle;
+    view.session = p->session;
+    view.active = true;
+    view.measured = remainderf(yaw, 6.283185307f);
+    const float rad = .0001745329252f;
+    bool center_x = abs(p->yaw_cd) <= (view.horizontal ? 35 : 100);
+    bool center_y = abs(p->pitch_cd) <= (view.vertical ? 35 : 50);
+    view.yaw = center_x ? 0 : -p->yaw_cd * rad;
+    view.mouse_x = view.mouse_y = 0;
+    if (mouse_reset.pending) {
+        view.horizontal = view.vertical = true;
+        mouse_reset.pending = false;
+    }
+    // Return only an axis the head actually moved. Pitch must not drag a
+    // manual side view forward, including after releasing the D-pad.
+    if (!center_x) view.horizontal = true;
+    if (!center_y) view.vertical = true;
+    if (view.vertical && !read_angle(GET_LOOK_PITCH, &pitch)) return false;
+    view.pitch = pitch;
+    dt = fminf(.045f, fmaxf(.001f, dt));
+    // Cockpit readback includes car motion. Follow head changes immediately
+    // using the counts already sent, and reconcile small discrepancies slowly.
+    // Use live feedback for centering, large errors and third person.
+    bool predict = first && !center_x;
+    float yaw_estimate = view.measured;
+    if (predict && view.predicting) {
+        float drift = view.measured - view.predicted_yaw;
+        // A hard switch to full feedback at .06 rad caused a correction
+        // pulse each time a moving vehicle pulled the camera past it.
+        // Blend continuously from filtered feedback to live readback.
+        float blend = fminf(1.f, fmaxf(0.f, (fabsf(drift) - .03f) / .08f));
+        yaw_estimate -= drift * (1.f - blend) * expf(-dt / .25f);
+    }
+    // Suppress alternating webcam corrections on a held view, without
+    // delaying a deliberate turn or the return to neutral.
+    float change = view.yaw - view.smooth_yaw;
+    float fast = fminf(1.f, fmaxf(0.f, (fabsf(change) - .035f) / .07f));
+    view.smooth_yaw = center_x ? 0 : view.yaw - change * (1.f - fast) * expf(-dt / .12f);
+    if (view.horizontal) {
+        view.mouse_x = mouse_delta(yaw_estimate - view.smooth_yaw, dt, center_x ? 3.3f : 4.5f);
+        if (center_x && !view.mouse_x) view.horizontal = false;
+    }
+    view.predicted_yaw = yaw_estimate - view.mouse_x * mouse_sensitivity;
+    view.predicting = predict;
+    if (view.vertical) {
+        view.mouse_y = mouse_delta(pitch + (center_y ? 0 : p->pitch_cd * rad), dt, 1.4f);
+        if (invert_mouse_y) view.mouse_y = -view.mouse_y;
+        if (!view.mouse_y && abs(p->pitch_cd) <= 35) view.vertical = false;
+    }
+    view.resting = !view.horizontal && !view.vertical;
+    if (!view.mouse_x && !view.mouse_y) return true;
+#ifdef GTA6WHEEL_MOCK
+    return true;
+#else
+    DWORD pid = 0;
+    HWND foreground = GetForegroundWindow();
+    if (!foreground || !GetWindowThreadProcessId(foreground, &pid) || pid != GetCurrentProcessId())
+        return false;
+    INPUT move = {.type=INPUT_MOUSE};
+    move.mi.dx = view.mouse_x;
+    move.mi.dy = view.mouse_y;
+    move.mi.dwFlags = MOUSEEVENTF_MOVE;
+    return SendInput(1, &move, sizeof move) == 1;
+#endif
+}
+
+static bool update_pose(const Packet *p, Entity vehicle, bool allowed, float frame_dt)
+{
+    if (mouse_look) {
+        if (!allowed || mouse_reset.session != p->session || (p->held >> 17))
+            memset(&mouse_reset, 0, sizeof mouse_reset);
+        mouse_reset.session = p->session;
+        if (allowed && (p->held & (1u << 5)) && !(p->held >> 17)) {
+            mouse_reset.held += fminf(frame_dt, .05f);
+            if (mouse_reset.held >= .75f) mouse_reset.pending = true;
+        } else mouse_reset.held = 0;
+    }
+    if (!pose_enabled(p, allowed) || (wheel_pad.sent >> 17) ||
+        (!direct_look && (!wheel_pad.stick || !wheel_pad.ready))) {
+        // Release ownership without writing a centred pose over the game's camera.
+        pose_status = 0;
+        memset(&view, 0, sizeof view);
+        return false;
+    }
+    if (!direct_look && view.active && (view.session != p->session || !equal(view.vehicle, vehicle)))
+        memset(&view, 0, sizeof view);
+    if (frame_dt > 0) {
+        bool ok = direct_look ? apply_pose(p, vehicle, frame_dt) :
+            mouse_look ? aim_mouse(p, vehicle, frame_dt) : aim_stick(p, vehicle, frame_dt);
+        if (!ok) memset(&view, 0, sizeof view);
+        if (!ok && pose_status != -1) log_line(VISE_LOG_ERROR, "GTA6Wheel: camera unavailable");
+        pose_status = ok ? 1 : -1;
+    }
+    return true;
 }
 
 static void VISE_CALL tick(void *user, double dt)
@@ -625,14 +920,19 @@ static void VISE_CALL tick(void *user, double dt)
     bool fresh = allowed && !bridge && o.valid_frame && !strcmp(drive.timing, "ok");
     bool can_look = look_allowed(&o, fresh);
     bool tracking = p.pad_magic == LOOK_MAGIC && can_look;
-    if (!pad_look(&p, tracking))
+    bool pose = update_pose(&p, s.vehicle, can_look, new_frame ? (float)frame_interval / frequency : 0);
+    bool head_stick = pose && view.active && !direct_look && !mouse_look;
+    Packet look = p;
+    if (head_stick) {
+        look.pad_magic = LOOK_MAGIC;
+        look.reserved = (uint16_t)view.stick_x | ((uint32_t)(uint16_t)view.stick_y << 16);
+    }
+    if (!pad_look(&look, tracking || head_stick)) {
+        if (head_stick) {
+            pose_status = -1;
+            memset(&view, 0, sizeof view);
+        }
         log_line(VISE_LOG_ERROR, "GTA6Wheel: camera axis unavailable");
-    bool pose = pose_enabled(&p, can_look) && !(wheel_pad.sent >> 17);
-    if (!pose) pose_status = 0;
-    if (pose && new_frame && frame_interval > 0) {
-        bool ok = apply_pose(&p, (float)frame_interval / frequency);
-        if (!ok && pose_status != -1) log_line(VISE_LOG_ERROR, "GTA6Wheel: relative camera unavailable");
-        pose_status = ok ? 1 : -1;
     }
     if (share_pressed(&share, &p, fresh && s.pause == 0 && s.playing == 1 &&
                       s.visible == 1 && s.gameplay == 1)) share_camera();
@@ -641,6 +941,15 @@ static void VISE_CALL tick(void *user, double dt)
     }
     if (walking && fresh) state = wheel_pad.walk_ready ? "on-foot" : "release-pedals-on-foot";
     publish(&drive, start, o.speed);
+    if (camera_trace_left && new_frame && pose && mouse_look && view.active) {
+        --camera_trace_left;
+        log_line(VISE_LOG_INFO,
+            "GTA6Wheel camera-frame frame=%u qpc=%lld first=%d mps=%.2f targetCd=%d/%d "
+            "yawReadRad=%.6f predictedRad=%.6f pitchRad=%.6f vertical=%d mouse=%d/%d resting=%d",
+            o.frame, start, view.first, o.speed, p.yaw_cd, p.pitch_cd,
+            view.measured, view.predicted_yaw, view.pitch, view.vertical,
+            view.mouse_x, view.mouse_y, view.resting);
+    }
     if (!bridge) bridge = "fresh";
     if (last_state && !strcmp(drive.timing, prior_timing) && tick_interval <= frequency / 10 &&
         !strcmp(state, last_state) && !strcmp(bridge, last_bridge) &&
@@ -651,6 +960,11 @@ static void VISE_CALL tick(void *user, double dt)
     last_bridge = bridge;
     last_session = p.session;
     last_log = now;
+    float course = NAN;
+    if (pose && telemetry && telemetry->active && telemetry->frame == o.frame) {
+        float x = telemetry->motion.forward[0], y = telemetry->motion.forward[1];
+        if (hypotf(x, y) > .1f) course = atan2f(-x, y);
+    }
     log_line(VISE_LOG_INFO,
         "GTA6Wheel diagnostic qpc=%lld frame=%u state=%s timing=%s tickMs=%.1f frameMs=%.1f "
         "gate=%s focus=%d VISE=%d pause=%d loading=%d "
@@ -660,7 +974,8 @@ static void VISE_CALL tick(void *user, double dt)
         "mps=%.3f stockSteer/Throttle/Brake=%.3f/%.3f/%.3f "
         "bridge=%s session=%llx profile=v%u-%08x deg=%u usb=%u ageMs=%.1f axes=%.3f/%.3f/%.3f "
         "sentSteer/Throttle=%.3f/%.3f padId=%u buttons=%06x brakeRoute=%s pedalLT=%.3f "
-        "gasRoute=%s pedalRT=%.3f walk=%d/%d tracking=%d look=%d/%d pose=%d targetCd=%d/%d",
+        "gasRoute=%s pedalRT=%.3f walk=%d/%d tracking=%d look=%d/%d pose=%d targetCd=%d/%d "
+        "first=%d yawReadRad=%.3f yawSentRad=%.3f courseRad=%.3f resting=%d pitchRad=%.3f mouse=%d/%d camera=%s",
         now, o.frame, state, drive.timing, tick_interval*1000.0/frequency,
         frame_interval*1000.0/frequency, blocked ? blocked : "open",
         s.focus, s.overlay, s.pause, s.loading, s.switching, s.cutscene,
@@ -676,7 +991,10 @@ static void VISE_CALL tick(void *user, double dt)
         !drive.active || !drive.last_brake ? "idle" : wheel_pad.brake ? "L2" : "brake-axis",
         wheel_pad.brake, !drive.active ? "idle" : isnan(drive.last_throttle) ? "R2" : "direct",
         wheel_pad.gas, wheel_pad.walk_x, wheel_pad.walk_y, tracking || pose, wheel_pad.look_x, wheel_pad.look_y,
-        pose, p.yaw_cd, p.pitch_cd);
+        pose, p.yaw_cd, p.pitch_cd, view.first, view.measured, view.yaw, course, view.resting,
+        view.pitch, view.mouse_x, view.mouse_y,
+        wheel_pad.sent >> 17 ? "pov" : view.active ? (direct_look ? "head" : mouse_look ? "head-mouse" : "head-stick") :
+        (wheel_pad.look_x || wheel_pad.look_y) ? "stick" : "game");
 }
 
 VISE_PLUGIN_ENTRY(const vise_host_api_v1 *api, vise_plugin_info_v1 *info)
@@ -706,6 +1024,22 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1 *api, vise_plugin_info_v1 *info)
         return VISE_ERR_ALREADY_REGISTERED;
     }
     instance = lock;
+    wchar_t mode[2];
+    direct_look = GetEnvironmentVariableW(L"GTA6WHEEL_DIRECT_LOOK", mode, 2) == 1 && mode[0] == L'1';
+    mouse_look = !direct_look && mouse_config() &&
+        !(GetEnvironmentVariableW(L"GTA6WHEEL_STICK_LOOK", mode, 2) == 1 && mode[0] == L'1');
+    camera_trace_left = 0;
+#ifndef GTA6WHEEL_MOCK
+    // Opt in locally. Bound the trace even if the flag is left in place.
+    wchar_t trace_path[MAX_PATH];
+    DWORD len = GetEnvironmentVariableW(L"LOCALAPPDATA", trace_path, MAX_PATH);
+    if (len && len < MAX_PATH-40) {
+        wcscat(trace_path, L"\\GTA6Wheel\\camera-trace.flag");
+        if (GetFileAttributesW(trace_path) != INVALID_FILE_ATTRIBUTES) camera_trace_left = 5400;
+    }
+#endif
+    memset(&view, 0, sizeof view);
+    pose_status = 0;
     drive = (Drive){0};
     share = (ShareKey){0};
     last_state = NULL;
