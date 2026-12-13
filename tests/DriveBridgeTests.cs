@@ -49,10 +49,13 @@ public class DriveBridgeTests
         using var reader = MemoryMappedFile.OpenExisting(name, MemoryMappedFileRights.Read);
         using var view = reader.CreateViewAccessor(0, DriveBridge.Size, MemoryMappedFileAccess.Read);
         long time = Stopwatch.GetTimestamp();
-        Assert.True(look.Accept($"{time} -16384 16384"));
+        Assert.True(look.Accept($"pose {time} -7500 1600"));
         driver.Publish(() => [500, 0, 1000]);
-        Assert.Equal(LookInput.Magic, view.ReadUInt32(64));
-        Assert.Equal(0x4000c000u, view.ReadUInt32(76));
+        Assert.Equal(WheelButtons.Magic, view.ReadUInt32(64));
+        Assert.Equal(0u, view.ReadUInt32(76));
+        Assert.Equal(LookInput.Magic, view.ReadUInt32(80));
+        Assert.Equal(-7500, view.ReadInt16(84));
+        Assert.Equal(1600, view.ReadInt16(86));
         Assert.Equal(0u, look.Read(time - 1, 0));
         Assert.Equal(0u, look.Read(time + Stopwatch.Frequency / 5, 0));
         Assert.Equal(0u, look.Read(time, 32 | (1u << 17)));
@@ -63,7 +66,11 @@ public class DriveBridgeTests
         look.Read(time + Stopwatch.Frequency, 32);
         Assert.True(look.TakeRecenter());
         Assert.False(look.TakeRecenter());
-        Assert.False(look.Accept($"{time} 65536 0"));
+        Assert.True(look.Accept($"pose {time} 0 0"));
+        Assert.Equal((ulong)LookInput.Magic, look.Read(time, 0));
+        Assert.False(look.Accept($"{time} 0 0"));
+        Assert.False(look.Accept($"pose {time} 11001 0"));
+        Assert.False(look.Accept($"pose {time} 0 -4501"));
         Assert.Equal(0u, look.Read(time, 0));
     }
 
@@ -167,7 +174,8 @@ public class DriveBridgeTests
     public void PublishCalibratedAxesAndCheckNativeReaderWhenBuilt(bool drive)
     {
         string? executable = Environment.GetEnvironmentVariable("GTA6WHEEL_TEST_READER");
-        using var bridge = new DriveBridge(Kit(), name, drive, () => 0x10001u);
+        var pose = new LookInput();
+        using var bridge = new DriveBridge(Kit(), name, drive, () => 0x10001u, pose);
         Assert.Equal(new Reading(-.5, .75, .25), bridge.Publish(() => [250, 750, 750]));
         if (executable is null) return;
         using var process = Process.Start(new ProcessStartInfo(executable, name)
@@ -176,7 +184,10 @@ public class DriveBridgeTests
         try
         {
             while (!process.WaitForExit(2) && Environment.TickCount64 < timeout)
+            {
+                pose.Accept($"pose {Stopwatch.GetTimestamp()} -5400 1200");
                 bridge.Publish(() => [250, 750, 750]);
+            }
             Assert.True(process.HasExited);
             Assert.Equal(0, process.ExitCode);
         }

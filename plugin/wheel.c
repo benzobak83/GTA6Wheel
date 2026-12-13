@@ -1,6 +1,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <math.h>
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdarg.h>
@@ -164,6 +165,10 @@ static Packet read_packet(const char *name)
     if (!file) return p;
     size_t bytes = sizeof p;
     const Packet *view = MapViewOfFile(file, FILE_MAP_READ, 0, 0, bytes);
+    if (!view) {
+        bytes = offsetof(Packet, pose_magic); // PAD1 and PAD2 before absolute tracking
+        view = MapViewOfFile(file, FILE_MAP_READ, 0, 0, bytes);
+    }
     if (!view) {
         bytes = offsetof(Packet, pad_magic); // legacy axis-only publisher
         view = MapViewOfFile(file, FILE_MAP_READ, 0, 0, bytes);
@@ -540,6 +545,45 @@ static bool look_allowed(const Observation *o, bool fresh)
     return fresh && gate(o) == NULL;
 }
 
+// GTA VI 1.0.2.1 gameplay camera, relative to the vehicle. Heading is
+// positive to the left, pitch positive up. Never accumulate stick velocity.
+#define GET_LOOK_YAW 0xFB7667553B540AC9ULL
+#define GET_LOOK_PITCH 0x57FC07D866552144ULL
+#define SET_LOOK_POSE 0x9DE5429C2D9AB686ULL
+
+static bool read_angle(uint64_t hash, float *angle)
+{
+    uint64_t cell;
+    if (!invoke(hash, 0, NULL, 1, &cell)) return false;
+    memcpy(angle, &cell, sizeof *angle);
+    return isfinite(*angle) && fabsf(*angle) <= 6.284f;
+}
+
+static bool pose_enabled(const Packet *p, bool allowed)
+{
+    return allowed && p->pad_magic == PAD_MAGIC && p->pose_magic == POSE_MAGIC &&
+        !(p->held & (1u << 5)) && !(p->held >> 17) &&
+        abs(p->yaw_cd) <= 11000 && abs(p->pitch_cd) <= 4500;
+}
+
+static bool apply_pose(const Packet *p, float dt)
+{
+    float yaw, pitch;
+    if (!read_angle(GET_LOOK_YAW, &yaw) || !read_angle(GET_LOOK_PITCH, &pitch)) return false;
+    const float rad = 0.0001745329252f; // pi / 18000
+    // Limit catch-up after manual look, refocus or a lost face. Read the
+    // actual angle each frame, so the turn stops at the requested position.
+    float step = fminf(.05f, fmaxf(.001f, dt)) * 6.283185307f;
+    float dx = remainderf(-p->yaw_cd * rad - yaw, 6.283185307f);
+    float dy = -p->pitch_cd * rad - pitch;
+    yaw = remainderf(yaw + fminf(step, fmaxf(-step, dx)), 6.283185307f);
+    pitch += fminf(step, fmaxf(-step, dy));
+    uint64_t args[3] = {0}; // blend = 0; filtering is in the tracker
+    memcpy(&args[0], &yaw, sizeof yaw);
+    memcpy(&args[1], &pitch, sizeof pitch);
+    return invoke(SET_LOOK_POSE, 3, args, 0, NULL);
+}
+
 static void VISE_CALL tick(void *user, double dt)
 {
     (void)user;
@@ -568,12 +612,21 @@ static void VISE_CALL tick(void *user, double dt)
         .sample=p, .blocked=blocked};
     int64_t tick_interval = drive.previous ? now - drive.previous : 0;
     int64_t frame_interval = drive.previous ? now - drive.last_change : 0;
+    bool new_frame = o.frame != drive.frame;
     const char *prior_timing = drive.timing;
     const char *state = step(&drive, &frame, direct, record);
     bool fresh = allowed && !bridge && o.valid_frame && !strcmp(drive.timing, "ok");
-    bool tracking = p.pad_magic == LOOK_MAGIC && look_allowed(&o, fresh);
+    bool can_look = look_allowed(&o, fresh);
+    bool tracking = p.pad_magic == LOOK_MAGIC && can_look;
     if (!pad_look(&p, tracking))
         log_line(VISE_LOG_ERROR, "GTA6Wheel: camera axis unavailable");
+    bool pose = pose_enabled(&p, can_look) && !(wheel_pad.sent >> 17);
+    static bool pose_error;
+    if (pose && new_frame && frame_interval > 0) {
+        bool ok = apply_pose(&p, (float)frame_interval / frequency);
+        if (!ok && !pose_error) log_line(VISE_LOG_ERROR, "GTA6Wheel: relative camera unavailable");
+        pose_error = !ok;
+    }
     if (share_pressed(&share, &p, fresh && s.pause == 0 && s.playing == 1 &&
                       s.visible == 1 && s.gameplay == 1)) share_camera();
     if (!pad_walk(&p, s.ped, walking && fresh)) {
@@ -600,7 +653,7 @@ static void VISE_CALL tick(void *user, double dt)
         "mps=%.3f stockSteer/Throttle/Brake=%.3f/%.3f/%.3f "
         "bridge=%s session=%llx profile=v%u-%08x deg=%u usb=%u ageMs=%.1f axes=%.3f/%.3f/%.3f "
         "sentSteer/Throttle=%.3f/%.3f padId=%u buttons=%06x brakeRoute=%s pedalLT=%.3f "
-        "gasRoute=%s pedalRT=%.3f walk=%d/%d tracking=%d look=%d/%d",
+        "gasRoute=%s pedalRT=%.3f walk=%d/%d tracking=%d look=%d/%d pose=%d targetCd=%d/%d",
         now, o.frame, state, drive.timing, tick_interval*1000.0/frequency,
         frame_interval*1000.0/frequency, blocked ? blocked : "open",
         s.focus, s.overlay, s.pause, s.loading, s.switching, s.cutscene,
@@ -615,7 +668,8 @@ static void VISE_CALL tick(void *user, double dt)
         drive.active ? drive.last_throttle : NAN, wheel_pad.id, wheel_pad.sent,
         !drive.active || !drive.last_brake ? "idle" : wheel_pad.brake ? "L2" : "brake-axis",
         wheel_pad.brake, !drive.active ? "idle" : isnan(drive.last_throttle) ? "R2" : "direct",
-        wheel_pad.gas, wheel_pad.walk_x, wheel_pad.walk_y, tracking, wheel_pad.look_x, wheel_pad.look_y);
+        wheel_pad.gas, wheel_pad.walk_x, wheel_pad.walk_y, tracking || pose, wheel_pad.look_x, wheel_pad.look_y,
+        pose, p.yaw_cd, p.pitch_cd);
 }
 
 VISE_PLUGIN_ENTRY(const vise_host_api_v1 *api, vise_plugin_info_v1 *info)

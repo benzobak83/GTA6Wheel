@@ -18,88 +18,80 @@ class TrackingTests(unittest.TestCase):
         self.settings = {key: opt[0] for key, opt in tracker.OPTIONS.items()}
         self.controller = Controller(self.settings, points())
 
-    def test_horizontal_and_vertical_signs(self):
-        for target in [1, 3, 5, 7]:
-            c = self.controller
-            c.reset()
-            c.update(points()[4], 0)
-            for i in range(1, 10):
-                out = c.update(points()[target], i / 30)
-            np.testing.assert_array_equal(np.sign(out), TARGETS[target])
-            self.assertLessEqual(np.linalg.norm(out), 32767 * .52 + 1)
+    def settle(self, sample, frames=30):
+        result = None
+        for _ in range(frames):
+            self.now += 1 / 30
+            result = self.controller.update(sample, self.now)
+        return result
 
-    def test_blink_loss_and_reacquisition(self):
-        c = self.controller
-        c.update(points()[4], 0)
-        head = np.array([0, 0, .16, 0])
-        self.assertGreater(c.update(head, .1)[0], 0)
-        self.assertEqual(c.update(None, .12), (0, 0))
-        self.assertEqual(c.update(head, .15), (0, 0))
-        c.update(points()[4], .18)
-        self.assertEqual(c.update(head, .5), (0, 0))
+    def start(self):
+        self.now = 0
+        self.assertIsNone(self.settle(points()[4], 5))
+        self.assertEqual(self.settle(points()[4]), (0, 0))
 
-    def test_limit_then_return_to_center(self):
-        c = self.controller
-        c.update(points()[4], 0)
-        for i in range(1, 32):
-            out = c.update(points()[5], i / 30)
-        self.assertEqual(out, (0, 0))
-        for i in range(32, 51):
-            self.assertEqual(c.update(points()[4], i / 30), (0, 0))
-        self.assertGreater(c.update(points()[5], 1.8)[0], 0)
+    def test_absolute_hold_reverse_and_return(self):
+        self.start()
+        for direction in [-1, 1]:
+            turned = np.array([0, 0, direction * 20., 0])
+            self.assertEqual(self.settle(turned), (direction * 5400, 0))
+            self.assertEqual(self.settle(turned, 180), (direction * 5400, 0))
+        self.assertEqual(self.settle(points()[4]), (0, 0))
 
-    def test_vertical_offset_never_locks_horizontal_look(self):
-        c = self.controller
-        c.update(points()[7], 0)
-        for i in range(1, 13):
-            x, y = c.update(points()[8], i / 30)
-        self.assertGreater(x, 15000)
-        self.assertEqual(y, 0)
-        for i in range(13, 30):
-            self.assertEqual(c.update(points()[7], i / 30), (0, 0))
-        for i in range(30, 42):
-            x, y = c.update(points()[6], i / 30)
-        self.assertLess(x, -15000)
-        self.assertEqual(y, 0)
-
-    def test_expired_pitch_does_not_consume_yaw_pulse(self):
-        c = self.controller
-        c.update(points()[4], 0)
-        for i in range(1, 26):
-            out = c.update(points()[7], i / 30)
-        self.assertEqual(out, (0, 0))
-        for i in range(26, 38):
-            x, y = c.update(points()[8], i / 30)
-        self.assertGreater(x, 15000)
-        self.assertEqual(y, 0)
+    def test_eye_only_glances_and_pitch_signs(self):
+        self.start()
+        for idx in (1, 3, 5, 7):
+            result = self.settle(points()[idx])
+            np.testing.assert_array_equal(np.sign(result), TARGETS[idx])
+            self.assertEqual(self.settle(points()[4]), (0, 0))
 
     def test_turning_head_while_looking_back_at_screen(self):
-        c = self.controller
-        c.update(points()[4], 0)
-        for i in range(1, 12):
-            x, y = c.update(np.array([.08, 0, .14, 0]), i / 30)
-        self.assertGreater(x, 15000)
-        self.assertEqual(y, 0)
+        self.start()
+        self.assertEqual(self.settle(np.array([.08, .045, 25., 0])), (6900, 0))
 
-    def test_sensitivity_and_speed_limits_still_apply(self):
-        c = self.controller
-        self.settings.update(eyes=0, head=0)
-        c.update(points()[4], 0)
-        for i in range(1, 10):
-            self.assertEqual(c.update(np.array([.08, .045, .16, .12]), i / 30), (0, 0))
-        self.settings.update(eyes=150, speed=25)
-        for i in range(10, 20):
-            out = c.update(points()[8], i / 30)
-            self.assertLessEqual(np.linalg.norm(out), 32767 * .25 + 1)
-        self.assertGreater(min(out), 0)
-        self.assertEqual(c.update(points()[4], 20 / 30), (0, 0))
+    def test_head_limits_and_one_to_one(self):
+        self.start()
+        self.assertEqual(self.settle(np.array([0, 0, 60., -30.])), (8500, -2500))
+        self.settings.update(head=100, eyes=0, dead=0, pitch=0)
+        self.assertEqual(self.settle(np.array([.08, 0, -18., 10.])), (-1800, 0))
 
-    def test_poor_calibration_keeps_head_input(self):
-        c = Controller(self.settings, np.zeros((9, 4)))
-        self.assertFalse(c.usable.any())
-        c.update(np.zeros(4), 0)
-        self.assertEqual(c.update(points()[5], .1), (0, 0))
-        self.assertLess(c.update(np.array([0, 0, -.16, 0]), .2)[0], 0)
+    def test_blink_preserves_head_and_missing_face_releases(self):
+        self.start()
+        sample = np.array([np.nan, np.nan, -20., 0])
+        self.assertEqual(self.settle(sample), (-5400, 0))
+        self.assertIsNone(self.settle(None))
+        self.assertEqual(self.settle(sample), (-5400, 0))
+        self.assertEqual(self.settle(points()[4]), (0, 0))
+
+    def test_center_capture_and_recenter(self):
+        self.now = 0
+        new_center = np.array([0, 0, -8., 7.])
+        self.assertEqual(self.settle(new_center), (0, 0))
+        self.assertEqual(self.settle(new_center + [0, 0, 1., -1.]), (0, 0))
+        self.assertEqual(self.settle(new_center + [0, 0, 20., 0]), (5400, 0))
+        self.controller.reset()
+        self.assertEqual(self.settle(points()[4]), (0, 0))
+
+    def test_head_survives_bad_gaze_calibration(self):
+        self.controller = Controller(self.settings, np.zeros((9, 4)))
+        self.start()
+        self.assertFalse(self.controller.usable.any())
+        self.assertEqual(self.settle(points()[5]), (0, 0))
+        self.assertEqual(self.settle(np.array([0, 0, -12., 0])), (-3000, 0))
+
+    def test_landmark_pose_has_correct_sign_and_scale_during_blink(self):
+        from types import SimpleNamespace
+        for angle in (-30, 0, 20):
+            a = np.radians(angle)
+            landmarks = [SimpleNamespace(x=.5, y=.5, z=0.) for _ in range(478)]
+            for i, size in [(33,-.1), (263,.1), (127,-.12), (356,.12)]:
+                landmarks[i].x += size * np.cos(a)
+                landmarks[i].z -= size * np.sin(a)
+            landmarks[10].y -= .15
+            landmarks[152].y += .15
+            raw = tracker.features(SimpleNamespace(landmark=landmarks), 640, 480)
+            self.assertTrue(np.isnan(raw[:2]).all())
+            np.testing.assert_allclose(raw[2:], [angle, 0], atol=.01)
 
     def test_setup_with_simulated_camera(self):
         import tkinter as tk

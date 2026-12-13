@@ -55,7 +55,7 @@ internal sealed partial class MainForm
             if (installingLook != null) installingLook.Cancel();
             else await RunOperation(PrepareLook);
         };
-        return Section("Обзор глазами и головой  ·  GENERAL WEBCAM",
+        return Section("Обзор по положению головы  ·  GENERAL WEBCAM",
             Row(setupLook, editLook, useLook), cameraStatus, lookFields);
     }
 
@@ -95,7 +95,7 @@ internal sealed partial class MainForm
         cameraStatus.Text = !Webcam.Bundled ? "Не хватает файлов модуля. Проверьте папку tracking и Start-EyeTrack.cmd."
             : !Webcam.Available ? "Для установки нужны Python 3.12 x64 и интернет. Камера пока выключена."
             : !calibrated ? "Для включения пройдите калибровку по 9 точкам."
-            : "Профиль готов. Для сброса центра взгляда удерживайте PS 0,75 с.";
+            : "При запуске смотрите прямо. Чтобы задать центр заново, удерживайте PS 0,75 с.";
         UpdateLookButtons();
     }
 

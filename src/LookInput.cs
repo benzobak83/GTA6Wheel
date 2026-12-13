@@ -2,11 +2,11 @@ using System.Diagnostics;
 
 namespace GTA6Wheel;
 
-// PAD2 uses the final four bytes for two signed SDL axes. No camera I/O
-// or locking on the wheel thread. The capture timestamp is Windows QPC.
+// POS1 follows the original 80-byte PAD1 packet. A valid centred pose has
+// a magic word and zero angles. Missing data has no magic word at all.
 internal sealed class LookInput
 {
-    internal const uint Magic = 0x32444150;
+    internal const uint Magic = 0x31534f50;
     private sealed record Sample(long Stamp, uint Axes);
     private volatile Sample? latest;
     private long psSince;
@@ -15,9 +15,10 @@ internal sealed class LookInput
 
     internal bool Accept(string? line)
     {
-        if (line?.Split(' ') is [var stamp, var x, var y] &&
+        if (line?.Split(' ') is ["pose", var stamp, var x, var y] &&
             long.TryParse(stamp, out var time) && time > 0 &&
-            short.TryParse(x, out var horizontal) && short.TryParse(y, out var vertical))
+            short.TryParse(x, out var horizontal) && horizontal is >= -11000 and <= 11000 &&
+            short.TryParse(y, out var vertical) && vertical is >= -4500 and <= 4500)
         {
             latest = new(time, (ushort)horizontal | ((uint)(ushort)vertical << 16));
             return true;
@@ -26,7 +27,7 @@ internal sealed class LookInput
         return false;
     }
 
-    internal uint Read(long now, uint keys)
+    internal ulong Read(long now, uint keys)
     {
         if ((keys & (1u << 5)) == 0) psSince = 0;
         else
@@ -42,6 +43,6 @@ internal sealed class LookInput
         }
         var sample = latest;
         return sample != null && sample.Stamp <= now && now - sample.Stamp <= Stopwatch.Frequency / 6
-            ? sample.Axes : 0;
+            ? Magic | ((ulong)sample.Axes << 32) : 0;
     }
 }

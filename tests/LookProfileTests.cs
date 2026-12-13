@@ -26,9 +26,9 @@ public sealed class LookProfileTests : IDisposable
         File.WriteAllText(path, sample.ToJsonString());
         var values = LookProfile.Load(path)!;
         Assert.Equal(6, values.Count);
-        Assert.Equal(55, values["eyes"]);
+        Assert.Equal(16, values["eyes"]);
         values["eyes"] = 0;
-        values["pulse"] = 1400;
+        values["yaw"] = 140;
         values["dead"] = -1;
         LookProfile.Save(path, values);
         var saved = JsonNode.Parse(File.ReadAllText(path))!;
@@ -36,8 +36,32 @@ public sealed class LookProfileTests : IDisposable
         Assert.Equal("untouched", saved["extra"]!.GetValue<string>());
         var reloaded = LookProfile.Load(path)!;
         Assert.Equal(0, reloaded["eyes"]);
-        Assert.Equal(1200, reloaded["pulse"]);
-        Assert.Equal(10, reloaded["dead"]);
+        Assert.Equal(110, reloaded["yaw"]);
+        Assert.Equal(0, reloaded["dead"]);
+    }
+
+    [Fact]
+    public void MigratesOnlyCalibrationAndLeavesOriginalProfileAlone()
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            string old = Path.Combine(folder.FullName, "look-v1.json");
+            string current = Path.Combine(folder.FullName, "look-pose-v1.json");
+            var sample = Sample();
+            sample["head"] = 85;
+            sample.Remove("yaw");
+            var original = sample.ToJsonString();
+            File.WriteAllText(old, original);
+            var values = LookProfile.Load(current)!;
+            Assert.Equal(300, values["head"]);
+            Assert.False(File.Exists(current));
+            values["head"] = 100;
+            LookProfile.Save(current, values);
+            Assert.Equal(100, LookProfile.Load(current)!["head"]);
+            Assert.Equal(original, File.ReadAllText(old));
+        }
+        finally { folder.Delete(true); }
     }
 
     [Theory]

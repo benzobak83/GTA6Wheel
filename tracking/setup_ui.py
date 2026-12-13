@@ -41,6 +41,8 @@ class Setup:
         self.status.grid(row=2, column=0, sticky="w", pady=6)
         self.quality = ttk.Label(panel)
         self.quality.grid(row=3, column=0, columnspan=2, sticky="w")
+        self.center = ttk.Button(panel, text="Задать центр", command=lambda: self.control.reset())
+        self.center.grid(row=2, column=1, sticky="e")
         ttk.Label(panel, text="Сядьте как за рулём. Во время калибровки следите глазами за точкой, держите голову прямо."
                   "\nДля выхода из калибровки нажмите Esc. Кадры остаются в памяти компьютера.").grid(
             row=4, column=0, columnspan=2, sticky="w", pady=12)
@@ -52,6 +54,7 @@ class Setup:
 
     def refresh(self):
         self.save.configure(state="normal" if self.control is not None else "disabled")
+        self.center.configure(state="normal" if self.control is not None else "disabled")
         text = "Нужна калибровка"
         if self.control is not None:
             x, y = self.control.usable
@@ -79,6 +82,8 @@ class Setup:
             self.control.reset()
 
     def calibrate(self, data, now):
+        if data is not None and not np.isfinite(data).all():
+            data = None
         i = len(self.collected)
         w, h = self.canvas.winfo_width(), self.canvas.winfo_height()
         x, y = (TARGETS[i] * .39 + .5) * [w, h]
@@ -115,10 +120,15 @@ class Setup:
             image = Image.fromarray(rgb[:, ::-1]).resize((448, 336))
             self.image = ImageTk.PhotoImage(image)
             self.preview.configure(image=self.image)
-            label = "Глаза видны" if data is not None else "Глаза не видны"
+            label = "Лицо не видно" if data is None else (
+                "Глаза видны" if np.isfinite(data).all() else "Вижу голову")
             if self.control is not None:
-                x, y = self.control.update(data, now)
-                label += f"    ·    Стик X {x/32767:+.0%}    Y {y/32767:+.0%}"
+                pose = self.control.update(data, now)
+                if pose is not None:
+                    yaw, pitch = pose
+                    label = f"Голова {data[2]-self.control.center[2]:+.1f}°   ·   Обзор {yaw/100:+.1f}°   ·   Наклон {pitch/100:+.1f}°"
+                elif data is not None:
+                    label = "Смотрите прямо, определяю центр…"
             self.status.config(text=label)
         self.root.after(10, self.tick)
 

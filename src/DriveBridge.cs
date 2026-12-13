@@ -10,7 +10,7 @@ internal sealed class DriveBridge : IDisposable
 {
     internal sealed class LateSampleException() : IOException("Пропущен замер старше 100 мс.");
     internal const string Name = @"Local\GTA6Wheel.S2.v1";
-    internal const int Size = 80;
+    internal const int Size = 88;
     private readonly Func<uint>? buttons;
     private readonly LookInput? look;
     private uint held, presses;
@@ -48,7 +48,7 @@ internal sealed class DriveBridge : IDisposable
             view.Write(52, profile.Degrees);
             view.Write(56, profile.Device.PedalInstanceId.HasValue ? 1 : 0);
             view.Write(60, BitConverter.ToUInt32(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(profile))));
-            if (this.buttons != null) view.Write(64, this.look is null ? WheelButtons.Magic : LookInput.Magic);
+            if (this.buttons != null) view.Write(64, WheelButtons.Magic);
         }
         catch
         {
@@ -88,7 +88,7 @@ internal sealed class DriveBridge : IDisposable
             view.Write(48, (float)value.Brake);
             view.Write(68, held);
             view.Write(72, presses);
-            if (look != null) view.Write(76, look.Read(now, keys));
+            if (look != null) view.Write(80, look.Read(now, keys));
             Thread.MemoryBarrier();
             view.Write(0, ++sequence);
             return value;

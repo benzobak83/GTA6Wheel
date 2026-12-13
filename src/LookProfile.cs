@@ -18,15 +18,21 @@ internal static class LookProfile
 
     private static JsonObject? Read(string path)
     {
+        bool import = !File.Exists(path) && Path.GetFileName(path) == "look-pose-v1.json";
+        if (import) path = Path.Combine(Path.GetDirectoryName(path)!, "look-v1.json");
         if (!File.Exists(path)) return null;
         try
         {
             if (JsonNode.Parse(File.ReadAllText(path)) is not JsonObject data ||
                 data["points"] is not JsonArray { Count: 9 } points ||
                 !points.All(row => row is JsonArray { Count: 4 } values &&
-                    values.All(v => v is JsonValue n && n.TryGetValue<double>(out var d) && double.IsFinite(d))) ||
-                !Options.Keys.All(k => data[k] is JsonValue n && n.TryGetValue<int>(out _))) return null;
-            return data;
+                    values.All(v => v is JsonValue n && n.TryGetValue<double>(out var d) && double.IsFinite(d)))) return null;
+            if (import)
+            {
+                data = new JsonObject { ["points"] = points.DeepClone() };
+                foreach (var (key, option) in Options) data[key] = option.Initial;
+            }
+            return Options.Keys.All(k => data[k] is JsonValue n && n.TryGetValue<int>(out _)) ? data : null;
         }
         catch (JsonException) { return null; }
         catch (ArgumentException) { return null; } // duplicate properties
@@ -48,7 +54,7 @@ internal static class LookProfile
         try
         {
             File.WriteAllText(temp, data.ToJsonString());
-            File.Replace(temp, path, null);
+            File.Move(temp, path, overwrite: true);
         }
         finally { File.Delete(temp); }
     }

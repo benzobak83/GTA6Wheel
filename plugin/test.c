@@ -17,6 +17,9 @@ static int motion_reads;
 static int mock_class = 1, mock_car, model_checks;
 static bool bad_damage;
 static uint64_t mock_model = 0xFEED12341234;
+static float camera_yaw, camera_pitch;
+static int camera_writes;
+static bool testing_pose;
 
 static void logger(void *u, vise_log_level_t level, vise_str_view_t msg)
 {
@@ -70,6 +73,18 @@ static vise_status_t native(void *u, uint64_t hash, vise_native_ctx_v1 *c)
     uint64_t *a = c->args, *r = c->returns;
     c->return_count = 1;
     switch (hash) {
+    case GET_LOOK_YAW:
+    case GET_LOOK_PITCH:
+        CHECK(testing_pose && c->arg_count == 0);
+        memcpy(r, hash == GET_LOOK_YAW ? &camera_yaw : &camera_pitch, sizeof(float));
+        break;
+    case SET_LOOK_POSE:
+        CHECK(testing_pose && c->arg_count == 3 && !a[2]);
+        memcpy(&camera_yaw, a, sizeof(float));
+        memcpy(&camera_pitch, a + 1, sizeof(float));
+        camera_writes++;
+        c->return_count = 0;
+        break;
     case 0x030EFF3E882056A7: r[0] = frame_number; break;
     case 0x720E1FEEB8C2F549:
     case 0x6F9A64F38E2B40A7:
@@ -531,6 +546,37 @@ static void share_test(void)
     CHECK(!share_pressed(&key, &p, true));
 }
 
+static void pose_test(void)
+{
+    host = &mock;
+    testing_pose = true;
+    Packet p = {.pad_magic=PAD_MAGIC, .pose_magic=POSE_MAGIC, .yaw_cd=-7500, .pitch_cd=1200};
+    CHECK(pose_enabled(&p, true) && !pose_enabled(&p, false));
+    p.held = 32;
+    CHECK(!pose_enabled(&p, true));
+    p.held = 8u << 17;
+    CHECK(!pose_enabled(&p, true));
+    p.held = 0;
+    p.pose_magic = 0;
+    CHECK(!pose_enabled(&p, true));
+    p.pose_magic = POSE_MAGIC;
+    CHECK(apply_pose(&p, 1.f/30) && camera_yaw > .2f && camera_yaw < .22f);
+    for (int i=0; i<120; ++i) CHECK(apply_pose(&p, 1.f/30));
+    CHECK(fabsf(camera_yaw - 1.308997f) < .0001f && fabsf(camera_pitch + .20944f) < .0001f);
+    p.yaw_cd = 7500;
+    for (int i=0; i<30; ++i) CHECK(apply_pose(&p, 1.f/30));
+    CHECK(fabsf(camera_yaw + 1.308997f) < .0001f);
+    p.yaw_cd = p.pitch_cd = 0;
+    CHECK(pose_enabled(&p, true));
+    for (int i=0; i<20; ++i) CHECK(apply_pose(&p, 1.f/30));
+    CHECK(fabsf(camera_yaw) < .0001f && fabsf(camera_pitch) < .0001f);
+    camera_yaw = NAN;
+    CHECK(!apply_pose(&p, .03f) && camera_writes == 171);
+    p.yaw_cd = 11001;
+    CHECK(!pose_enabled(&p, true));
+    testing_pose = false;
+}
+
 static void activation_test(void)
 {
     commands = 0;
@@ -966,7 +1012,10 @@ int main(int argc, char **argv)
             if (!validate(&p,clock_now(),hz.QuadPart) && p.sequence >= 4) {
                 CHECK(p.steering == (p.magic == DRIVING_MAGIC ? .5f : -.5f));
                 CHECK(p.gas == .75f && p.brake == .25f && p.usb == 1 && p.degrees == 900);
-                if (p.magic == DRIVING_MAGIC) CHECK(p.pad_magic == PAD_MAGIC && p.held == 0x10001 && p.presses == p.held);
+                if (p.magic == DRIVING_MAGIC) {
+                    CHECK(p.pad_magic == PAD_MAGIC && p.held == 0x10001 && p.presses == p.held);
+                    CHECK(p.pose_magic == POSE_MAGIC && p.yaw_cd == -5400 && p.pitch_cd == 1200);
+                }
                 else CHECK(!p.pad_magic && !p.held && !p.presses);
                 return 0;
             }
@@ -980,6 +1029,7 @@ int main(int argc, char **argv)
     drive_test();
     button_event_test();
     share_test();
+    pose_test();
     activation_test();
     log_test();
     puts("ASI, VISE signals, direct input, reset, trip and S3 telemetry tests passed");

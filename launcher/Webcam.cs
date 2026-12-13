@@ -16,7 +16,7 @@ internal sealed class Webcam : IDisposable
         && File.Exists(Path.Combine(Root, "tracking", "requirements.txt"))
         && File.Exists(Path.Combine(Root, "tracking", "options.json"));
     internal static bool Available => Bundled && File.Exists(Python) && File.Exists(Path.Combine(Root, ".tracking", "ready"));
-    internal static string ProfilePath => Path.Combine(Program.DataDirectory(), "look-v1.json");
+    internal static string ProfilePath => Path.Combine(Program.DataDirectory(), "look-pose-v1.json");
 
     internal static async Task Install(CancellationToken token)
     {
@@ -80,8 +80,9 @@ internal sealed class Webcam : IDisposable
             bool good = Input.Accept(args.Data);
             if (args.Data == null) return;
             Interlocked.Exchange(ref received, Stopwatch.GetTimestamp());
-            state = good ? "Трекинг работает" : args.Data.StartsWith("error ")
-                ? args.Data[6..] : "Глаза не видны";
+            state = good ? "Обзор по положению головы активен" : args.Data == "centering"
+                ? "Смотрите прямо, определяю центр…" : args.Data.StartsWith("error ")
+                ? args.Data[6..] : "Лицо не видно";
         };
         process.BeginOutputReadLine();
     }

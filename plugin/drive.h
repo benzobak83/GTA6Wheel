@@ -13,8 +13,11 @@ typedef struct {
     float steering, gas, brake;
     uint32_t degrees, usb, fingerprint;
     uint32_t pad_magic, held, presses, reserved;
+    uint32_t pose_magic;
+    int16_t yaw_cd, pitch_cd; // centidegrees, right/down positive
 } Packet;
-_Static_assert(sizeof(Packet) == 80, "S2W1 + PAD1");
+_Static_assert(sizeof(Packet) == 88, "S2W1 + PAD1 + POS1");
+#define POSE_MAGIC 0x31534F50u
 #define PAD_MAGIC 0x31444150u
 #define LOOK_MAGIC 0x32444150u // PAD2: reserved holds signed right X/Y, low word first
 

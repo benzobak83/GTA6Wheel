@@ -13,9 +13,9 @@ from cv2_enumerate_cameras import enumerate_cameras
 import mediapipe as mp
 import numpy as np
 
-PROFILE = Path(os.environ["LOCALAPPDATA"]) / "GTA6Wheel" / "look-v1.json"
+PROFILE = Path(os.environ["LOCALAPPDATA"]) / "GTA6Wheel" / "look-pose-v1.json"
 TARGETS = np.array([(x, y) for y in (-1, 0, 1) for x in (-1, 0, 1)])
-# Default, low, high, label. Stick speed and duration limit continuous spinning.
+# All physical angles and UI limits use degrees.
 OPTIONS = {
     key: (spec["initial"], spec["min"], spec["max"], spec["label"])
     for key, spec in json.loads(Path(__file__).with_name("options.json").read_text(encoding="utf-8")).items()
@@ -24,10 +24,15 @@ OPTIONS = {
 
 def profile():
     defaults = {k: v[0] for k, v in OPTIONS.items()}
-    if not PROFILE.exists():
+    path = PROFILE if PROFILE.exists() else PROFILE.with_name("look-v1.json")
+    if not path.exists():
         return defaults, None
-    data = json.loads(PROFILE.read_text(encoding="utf-8"))
-    settings = {k: int(np.clip(data[k], low, high)) for k, (_, low, high, _) in OPTIONS.items()}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    # Reuse the iris calibration only. Old pulse/speed and face offsets
+    # are not angles and the original profile belongs to the old launcher.
+    settings = defaults if path != PROFILE else {
+        k: int(np.clip(data[k], low, high)) for k, (_, low, high, _) in OPTIONS.items()
+    }
     points = np.array(data["points"], dtype=float)
     if points.shape != (9, 4) or not np.isfinite(points).all():
         raise ValueError("Повторите калибровку.")
@@ -35,35 +40,37 @@ def profile():
 
 
 def features(face, width, height):
-    # Project both irises into the local eye coordinate system, removing
-    # roll and scale. The raw DirectShow image is not mirrored.
+    # MediaPipe face-mesh z has the same scale as normalized x. The camera
+    # sees the driver's right side on image left. Positive yaw = user right,
+    # positive pitch = down. Use rigid face landmarks even with closed eyes.
     def pt(i):
         p = face.landmark[i]
-        return np.array([p.x * width, p.y * height])
+        return np.array([p.x * width, p.y * height, p.z * width])
 
+    across = pt(263) - pt(33) + pt(356) - pt(127)
+    down = pt(152) - pt(10)
+    normal = np.cross(across, down)
+    if np.linalg.norm(across) < 105 or normal[2] <= 0 or not np.isfinite(normal).all():
+        return None
+    yaw = math.degrees(math.atan2(normal[0], normal[2]))
+    pitch = math.degrees(math.atan2(-normal[1], math.hypot(normal[0], normal[2])))
     eyes = []
     for a, b, top, bottom, iris in ((33, 133, 159, 145, 468), (362, 263, 386, 374, 473)):
-        axis = pt(b) - pt(a)
+        axis = (pt(b) - pt(a))[:2]
         size = axis @ axis
-        normal = np.array([-axis[1], axis[0]])
-        if size < 12**2 or (pt(bottom) - pt(top)) @ normal < .13 * size:
-            return None
-        delta = pt(iris) - (pt(a) + pt(b)) / 2
-        eyes.append(np.array([delta @ axis, delta @ normal]) / size)
-    span = pt(263) - pt(33)
-    nose = pt(1) - (pt(33) + pt(263)) / 2
-    if span @ span < 55**2:
-        return None
-    head = np.array([-nose @ span, nose @ [-span[1], span[0]]]) / (span @ span)
-    result = np.r_[np.mean(eyes, axis=0), head]
-    return result if np.isfinite(result).all() else None
+        vertical = np.array([-axis[1], axis[0]])
+        if size < 12**2 or (pt(bottom) - pt(top))[:2] @ vertical < .13 * size:
+            return np.array([np.nan, np.nan, yaw, pitch])
+        delta = (pt(iris) - (pt(a) + pt(b)) / 2)[:2]
+        eyes.append(np.array([delta @ axis, delta @ vertical]) / size)
+    return np.r_[np.mean(eyes, axis=0), yaw, pitch]
 
 
 class Controller:
+    """Absolute target in hundredths of a degree. None releases the camera."""
     def __init__(self, settings, points):
         self.settings = settings
         self.center = points[4].copy()
-        # Separate slopes avoid a noisy vertical axis corrupting yaw.
         eye = points[:, :2] - self.center[:2]
         slope = (eye * TARGETS).sum(axis=0) / 6
         residual = np.sqrt(np.mean((eye - TARGETS * slope)**2, axis=0))
@@ -74,66 +81,50 @@ class Controller:
     def reset(self):
         self.filtered = np.zeros(2)
         self.last = None
-        self.started = [None, None]
-        self.armed = [False, False]
+        self.neutral = []
+        self.ready = False
 
     def update(self, sample, now):
-        if sample is None:
-            self.reset()
-            return 0, 0
-        if self.last is not None and now - self.last > .17:
-            self.reset()
-        dt = .033 if self.last is None else now - self.last
+        if sample is None or not np.isfinite(sample[2:]).all():
+            self.last = None
+            self.neutral.clear()
+            return None
+        if not self.ready:
+            # One quiet, forward-facing interval at startup or after PS.
+            # Do not silently recalibrate on blinks or face reacquisition.
+            if self.neutral and (now - self.neutral[-1][0] > .17 or
+                    max(abs(sample[2:] - self.neutral[0][1][2:])) > 3):
+                self.neutral.clear()
+            self.neutral.append((now, sample.copy()))
+            if len(self.neutral) < 6 or now - self.neutral[0][0] < .30:
+                return None
+            frames = np.array([x for _, x in self.neutral])
+            self.center[2:] = np.median(frames[:, 2:], axis=0)
+            valid = frames[np.isfinite(frames[:, :2]).all(axis=1)]
+            if len(valid) >= 3:
+                self.center[:2] = np.median(valid[:, :2], axis=0)
+            self.neutral.clear()
+            self.ready = True
+        dt = .033 if self.last is None else min(.10, max(0., now - self.last))
         self.last = now
         s = self.settings
         delta = sample - self.center
-        eye = np.clip(delta[:2] * self.scale, -1.2, 1.2)
-        head = np.clip(delta[2:] / [.16, .12], -1.5, 1.5)
-        # Looking back at the monitor while turning one's head produces an
-        # opposing iris displacement. Keep deliberate head turns effective.
-        gaze = s["eyes"] * eye / 100
-        turn = s["head"] * head / 100
-        opposition = (gaze * turn < 0) & (abs(turn) > .35)
-        target = turn + np.where(opposition, gaze * .25, gaze)
+        # The dead zone belongs to physical head movement. It must not
+        # swallow an intentional glance made with the eyes alone.
+        head = np.sign(delta[2:]) * np.maximum(0., abs(delta[2:]) - s["dead"])
+        turn = head * (s["head"] / 100) * [1., .65]
+        iris = np.clip(np.nan_to_num(delta[:2]) * self.scale, -1., 1.)
+        gaze = np.sign(iris) * np.maximum(0., abs(iris) - [.35, .55]) / [.65, .45]
+        # At a mirror the eyes counter-rotate toward the monitor. Fade the
+        # iris contribution so it cannot cancel a deliberate head turn.
+        fade = max(0., 1. - np.linalg.norm(head) / 15.) if s["head"] else 1.
+        target = turn + gaze * s["eyes"] * fade * [1., .45]
+        limits = np.array([s["yaw"], s["pitch"]])
+        target = np.clip(target, -limits, limits)
         self.filtered += (target - self.filtered) * (1 - math.exp(-1000 * dt / s["smooth"]))
-        dead = s["dead"] / 100
-        # A persistent pitch offset must never consume the yaw pulse or
-        # prevent it from rearming. Require neutral independently per axis.
-        excess = np.zeros(2)
-        for i in range(2):
-            if not self.armed[i]:
-                if abs(target[i]) < dead:
-                    self.armed[i] = True
-                    self.filtered[i] = target[i]
-                continue
-            # Release promptly at neutral, without a residual turn from
-            # the smoothing filter. Do not send the old sign on reversal.
-            if abs(target[i]) < dead * .6 or target[i] * self.filtered[i] < 0:
-                self.filtered[i] = 0
-                self.started[i] = None
-                continue
-            amount = abs(self.filtered[i]) - dead
-            if amount <= 0:
-                self.started[i] = None
-                continue
-            if self.started[i] is None:
-                self.started[i] = now
-            if (now - self.started[i]) * 1000 >= s["pulse"]:
-                self.armed[i] = False
-                self.started[i] = None
-                continue
-            excess[i] = amount / (1 - dead)
-        length = np.linalg.norm(excess)
-        if not length:
-            return 0, 0
-        # Reach the selected stick speed near the calibrated screen edge.
-        # Suppress small cross-axis errors instead of steering diagonally.
-        direction = np.sign(self.filtered) * excess**2
-        limit = s["speed"] / 100
-        floor = min(.40, limit * .85)
-        speed = floor + (limit - floor) * min(1., length / .35)
-        axes = direction * (32767 * speed / np.linalg.norm(direction))
-        return tuple(np.rint(axes).astype(int))
+        self.filtered = np.clip(self.filtered, -limits, limits)
+        self.filtered[(target == 0) & (abs(self.filtered) < .15)] = 0
+        return tuple(np.rint(self.filtered * 100).astype(int))
 
 
 class Camera:
@@ -179,12 +170,14 @@ def stream(camera, control):
     threading.Thread(target=commands, daemon=True).start()
     while not stop.is_set():
         stamp, _, sample = camera.read()
-        if center.is_set() and sample is not None:
+        if center.is_set():
             center.clear()
-            control.center = sample.copy()
             control.reset()
-        x, y = control.update(sample, time.monotonic())
-        print(f"{stamp} {x} {y}" if sample is not None else "lost", flush=True)
+        pose = control.update(sample, time.monotonic())
+        if pose is None:
+            print("lost" if sample is None else "centering", flush=True)
+        else:
+            print(f"pose {stamp} {pose[0]} {pose[1]}", flush=True)
 
 
 def main():
