@@ -47,6 +47,7 @@ internal sealed class Webcam : IDisposable
     private readonly Process process;
     internal readonly LookInput Input = new();
     private const string Active = "Обзор по положению головы активен";
+    private const string WaitingForTelemetry = "Лицо видно. Ожидаю данные от игры. Зайдите в одиночный сюжет.";
     private volatile string state = "Подключение GENERAL WEBCAM…";
     private long received;
 
@@ -99,14 +100,32 @@ internal sealed class Webcam : IDisposable
         }
         long stamp = Interlocked.Read(ref received);
         if (stamp > 0 && Stopwatch.GetElapsedTime(stamp).TotalSeconds > .5) return "Нет кадров";
-        if (state != Active) return state;
+        return state == Active ? PluginStatus(DriveTelemetry.Name) : state;
+    }
+
+    private static string PluginStatus(string name)
+    {
+        const int poseOffset = 128;
+        const int poseStatusOffset = poseOffset + sizeof(uint);
         try
         {
-            using var map = MemoryMappedFile.OpenExisting(DriveTelemetry.Name, MemoryMappedFileRights.Read);
+            using var map = MemoryMappedFile.OpenExisting(name, MemoryMappedFileRights.Read);
             using var view = map.CreateViewAccessor(0, 0, MemoryMappedFileAccess.Read);
-            if (view.Capacity < 136 || view.ReadUInt32(128) != LookInput.Magic)
+            if (view.Capacity < DriveTelemetry.Size) return WaitingForTelemetry;
+            ulong sequence = view.ReadUInt64(0);
+            if (sequence == 0 || (sequence & 1) != 0) return WaitingForTelemetry;
+
+            Thread.MemoryBarrier();
+            uint protocol = view.ReadUInt32(8);
+            uint version = view.ReadUInt32(12);
+            uint pose = view.Capacity >= poseStatusOffset + sizeof(int) ? view.ReadUInt32(poseOffset) : 0;
+            int poseStatus = pose == LookInput.Magic ? view.ReadInt32(poseStatusOffset) : 0;
+            Thread.MemoryBarrier();
+            if (sequence != view.ReadUInt64(0) || protocol != DriveTelemetry.Protocol || version != 1)
+                return WaitingForTelemetry;
+            if (pose != LookInput.Magic)
                 return "В игре старый плагин. Установите GTA6Wheel.asi из сборки Head Look.";
-            return view.ReadInt32(132) switch
+            return poseStatus switch
             {
                 1 => Active,
                 -1 => "Игра не приняла угол камеры. Проверьте vise.log.",
