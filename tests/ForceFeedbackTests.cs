@@ -282,9 +282,9 @@ public class ForceFeedbackTests
 
     [Theory]
     [InlineData(null, 0)]
-    [InlineData("", 1000)]
-    [InlineData(" вКЛ ", 1000)]
-    [InlineData("on", 1000)]
+    [InlineData("", 7500)]
+    [InlineData(" вКЛ ", 7500)]
+    [InlineData("on", 7500)]
     [InlineData("ВЫКЛ", 0)]
     [InlineData("OFF", 0)]
     [InlineData("0", 0)]
@@ -313,6 +313,8 @@ public class ForceFeedbackTests
     [Theory]
     [InlineData(true, 5000)]
     [InlineData(false, 5000)]
+    [InlineData(true, 7500)]
+    [InlineData(false, 7500)]
     [InlineData(true, 10000)]
     [InlineData(false, 10000)]
     public void HighLimitRampsInBothDirectionsAndStopsImmediately(bool road, int limit)

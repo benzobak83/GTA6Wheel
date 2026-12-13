@@ -101,7 +101,7 @@ internal static class Program
         return Console.ReadLine();
     }
 
-    internal const int DefaultLimit = 1000;
+    internal const int DefaultLimit = 7500;
 
     internal static string DataDirectory()
     {
