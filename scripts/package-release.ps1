@@ -27,7 +27,7 @@ try {
     $docs = New-Item -ItemType Directory -Path "$bundle\docs"
     Copy-Item -LiteralPath "$root\docs\launcher.png" -Destination $docs.FullName
     $tracking = New-Item -ItemType Directory -Path "$bundle\tracking"
-    Copy-Item -LiteralPath "$root\tracking\tracker.py", "$root\tracking\setup_ui.py", "$root\tracking\requirements.txt", "$root\tracking\options.json" -Destination $tracking.FullName
+    Copy-Item -LiteralPath "$root\tracking\tracker.py", "$root\tracking\setup_ui.py", "$root\tracking\requirements.txt", "$root\tracking\options.json", "$root\tracking\english.json" -Destination $tracking.FullName
     foreach ($file in 'README.md', 'README.ru.md') {
         $readme = (Get-Content -LiteralPath (Join-Path $root $file) -Raw -Encoding UTF8) -split '<!-- source-build -->', 2
         if ($readme.Count -ne 2 -or !$readme[0].Contains("$name.zip")) {

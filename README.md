@@ -4,7 +4,7 @@
 
 Drive in GTA VI's offline story mode with a **DirectInput** steering wheel and pedals. The pedals provide analog throttle and braking, and force feedback adds resistance at the wheel. With a compatible webcam, you can look around from the driver's seat using your head and eyes.
 
-**[Download for Windows x64](https://github.com/benzobak83/GTA6Wheel/releases/download/v0.10.1-preview/GTA6Wheel-0.10.1-preview-win-x64.zip)** · [Release and SHA-256 checksum](https://github.com/benzobak83/GTA6Wheel/releases/tag/v0.10.1-preview)
+**[Download for Windows x64](https://github.com/benzobak83/GTA6Wheel/releases/download/v0.11.0-preview/GTA6Wheel-0.11.0-preview-win-x64.zip)** · [Release and SHA-256 checksum](https://github.com/benzobak83/GTA6Wheel/releases/tag/v0.11.0-preview)
 
 **[Getting started](#getting-started)** · [Controls](#controls) · [Force feedback](#ffb-road) · [Head and gaze tracking](#head-and-gaze-tracking) · [Troubleshooting](#troubleshooting)
 
@@ -25,7 +25,7 @@ Detection, axis readings, and calibration loading were verified on a Thrustmaste
 
 You need **Windows x64**, **GTA VI 1.0.2.1**, and **Vodka 0.7.0** with VISE (ABI 1.5 or later within 1.x). Vodka launches the game and loads the GTA6Wheel plugin. Install the game and Vodka separately. The webcam and Python are optional for driving.
 
-1. **Download the build.** Open **Releases → Assets** and select `GTA6Wheel-0.10.1-preview-win-x64.zip`. The **Source code** archives are for developers. Extract the entire ZIP into its own folder. It contains the app, plugin, and .NET runtime.
+1. **Download the build.** Open **Releases → Assets** and select `GTA6Wheel-0.11.0-preview-win-x64.zip`. The **Source code** archives are for developers. Extract the entire ZIP into its own folder. It contains the app, plugin, and .NET runtime.
 2. **Check the wheel.** Connect the wheel and pedals. Note the full rotation range in the driver's control panel and close it. Double-click **Start.cmd**, check the device names, and click **Check wheel**. In builds with a language selector, the dropdown is at the top right. **System language** uses Russian for a Russian Windows display language and English otherwise. You can also select **Русский** or **English** explicitly.
 3. **Calibrate.** Click **Calibrate**, enter the driver's rotation range, and click **Next**. Click **Capture sample** in each position below, then click **Save**.
 
@@ -96,12 +96,12 @@ When updating, use the app and plugin from the same archive. Close the game, use
 
 1. Center the webcam above the monitor. Sit as you would while driving and make sure your face is well lit.
 2. In **Head tracking**, click **Install tracking**. If tracking is already set up and calibrated, skip to step 4.
-3. Select **Calibrate gaze… → Nine-point calibration**. Follow the dot with your eyes and keep your head straight. An orange dot indicates that you should check whether both eyes are visible. Click **Save and close** when done.
+3. Eye tracking is optional. Select **Calibrate eyes…** and follow the nine points with your eyes while keeping your head straight.
 4. Select **Enable while driving** and click **Start driving**. The camera defaults to off each time you open the launcher.
 
 Look straight ahead for about one second when the tracker starts. To recenter, look straight ahead, hold **PS** for about **0.75 seconds**, release it, then keep looking straight for a moment. The preview window also has a **Recenter** button.
 
-The default dead zone is 2°. Beyond that, each degree of head movement turns the camera by 3°. For example, a 20° head turn gives a 54° camera turn before gaze offset. For direct mapping, select **Head 1:1** and click **Save**. To keep amplified head movement and turn off gaze adjustment, keep the head gain at 300% and set **Gaze offset** to 0°. If the view jitters, increase the dead zone or smoothing. Click **Defaults** to restore the amplified preset.
+Head Look defaults to 230% yaw gain and 151% pitch gain, limits of 110° and 20°, a 2° dead zone and 75 ms smoothing. Gaze offset starts at 0°. Turn off vehicle camera auto-centering in Vodka when using head tracking.
 
 Frames stay in memory and are processed on your computer. The profile stores settings and numerical calibration results. The tracker stops moving the camera in menus, while paused, or when the game loses focus. The webcam stays active until you click **Stop**.
 

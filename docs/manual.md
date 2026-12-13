@@ -8,12 +8,12 @@ GTA6Wheel adds DirectInput wheel and pedal support on Windows x64 for GTA VI 1.0
 
 The tracker supports one GENERAL WEBCAM with USB VID 1B3F and PID 2247. Open **Start.cmd** and select **Install tracking** under **Head tracking** if the module is missing. Installation in `.tracking` requires Python 3.12 x64 with Tk, the `py` command, and internet access. Use an app and plugin from the same build. The plugin must support the POS1 camera data. Close the game and remove the old plugin through the launcher before updating it.
 
-1. Mount the camera at the center of the monitor, light your face, and sit in your driving position. Click **Calibrate gaze…** and check that both eyes are visible.
-2. Select **Nine-point calibration**. Follow the dot with your eyes while keeping your head straight. An orange dot indicates that you should check your position or lighting. Press Esc to cancel.
+1. Mount the webcam centrally and sit facing the screen.
+2. Eye tracking is optional. Select **Calibrate eyes…** and follow the nine points with your eyes while keeping your head straight.
 3. Check yaw and pitch in the preview. Both should be near zero when you look straight ahead. Rightward yaw is positive and upward pitch is negative. When the gaze signal is weak on either axis, head tracking can still work on that axis. Look straight ahead and click **Recenter** to set the center again.
 4. Click **Save and close**, select **Enable while driving**, and click **Start driving**. Clear **FFB Road** for the first camera test. In offline story mode, take the driver's seat in a supported vehicle, release the pedals, and look straight ahead before looking to the side.
 
-In **Settings**, adjust head gain (300% by default), gaze offset (16°), horizontal and vertical limits (85° and 25°), dead zone (2°), and smoothing (65 ms). **Head 1:1** sets gain to 100%, dead zone to 0°, and gaze offset to 0°. **Defaults** restores the original values. **Save** records the settings and keeps the calibration points.
+Head Look defaults to 230% yaw gain and 151% pitch gain, limits of 110° and 20°, a 2° dead zone and 75 ms smoothing. Gaze offset starts at 0°. Turn off vehicle camera auto-centering in Vodka when using head tracking.
 
 Look straight ahead while the tracker finds its center. To recenter while driving, hold PS for 0.75 seconds with the D-pad released, then look straight for another half second. The D-pad takes priority for manual look while held. Tracking resumes afterward. Blinking can leave head tracking active. When the face is out of view, the plugin waits for a new pose before controlling the camera again.
 

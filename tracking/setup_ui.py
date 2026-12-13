@@ -1,117 +1,217 @@
 import ctypes
 import json
+import math
+import statistics
+import tempfile
+from pathlib import Path
 import time
 import tkinter as tk
 from tkinter import messagebox, ttk
 
 from PIL import Image, ImageTk
-import numpy as np
 
-from tracker import PROFILE, TARGETS, OPTIONS, Camera, Controller, profile, tr
+
+from tracker import PROFILE, OPTIONS, Camera, Controller, calibrated_span, localize, profile
+
+
+def save_profile(changes):
+    PROFILE.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        data = json.loads(PROFILE.read_text(encoding="utf-8")) if PROFILE.exists() else {}
+    except json.JSONDecodeError:
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    data.update(changes)
+    with tempfile.NamedTemporaryFile(dir=PROFILE.parent, delete=False) as temp:
+        path = Path(temp.name)
+    try:
+        path.write_text(json.dumps(data, allow_nan=False), encoding="utf-8")
+        path.replace(PROFILE)
+    finally:
+        path.unlink(missing_ok=True)
+
+
+class EyeCalibration:
+    # Start at centre, then traverse the perimeter. Store in row-major order.
+    order = (4, 0, 1, 2, 5, 8, 7, 6, 3)
+
+    def __init__(self, root, done, gaze=0):
+        self.done = done
+        self.gaze = gaze
+        self.window = tk.Toplevel(root)
+        self.window.title(localize("Калибровка глаз по 9 точкам"))
+        self.window.attributes("-fullscreen", True)
+        self.canvas = tk.Canvas(self.window, bg="#10232c", highlightthickness=0)
+        self.canvas.pack(fill="both", expand=True)
+        self.window.bind("<Escape>", lambda _: self.close())
+        self.window.protocol("WM_DELETE_WINDOW", self.close)
+        self.window.bind("<space>", lambda _: self.start())
+        self.window.bind("<Button-1>", lambda _: self.start())
+        self.window.focus_force()
+        self.index = -1
+        self.points = [None] * 9
+        self.samples = []
+        self.origin = None
+        self.last_good = None
+
+    def close(self, saved=False):
+        self.window.destroy()
+        self.done(saved)
+
+    def start(self):
+        if self.index == -1:
+            self.index = 0
+            self.changed = time.monotonic()
+
+    def tick(self, sample, now):
+        c = self.canvas
+        w, h = c.winfo_width(), c.winfo_height()
+        c.delete("all")
+        valid = sample is not None and len(sample) >= 3 and all(map(math.isfinite, sample))
+        if self.index == -1:
+            c.create_text(w/2, h*.39, text=localize("Калибровка глаз по 9 точкам"),
+                          fill="white", font=("Segoe UI", 24, "bold"))
+            c.create_text(w/2, h*.49, text=localize("Держите голову прямо и следите за точкой только глазами."),
+                          fill="white", font=("Segoe UI", 15))
+            c.create_text(w/2, h*.59, text=localize("Пробел или щелчок — начать  ·  Esc — отменить"),
+                          fill="#76e5c1", font=("Segoe UI", 14))
+            return
+        slot = self.order[self.index]
+        x, y = (.11 + .39 * (slot % 3)) * w, (.11 + .39 * (slot // 3)) * h
+        warning = ""
+        if sample is None:
+            warning = localize("Лицо не видно")
+        elif not valid:
+            warning = localize("Не вижу оба глаза")
+        elif self.origin is not None and max(abs(sample[:2] - self.origin)) > 4:
+            warning = localize("Верните голову в исходное положение")
+        if warning and self.last_good is not None and now - self.last_good > .45:
+            self.samples.clear()
+            self.changed = now
+            self.last_good = None
+        elif not warning and now - self.changed >= .55:
+            self.last_good = now
+            self.samples.append(sample.copy())
+        color = "#ffb27b" if warning else "#76e5c1"
+        c.create_oval(x-22, y-22, x+22, y+22, outline="#34515e", width=4)
+        c.create_arc(x-22, y-22, x+22, y+22, start=90, extent=-359*len(self.samples)/10,
+                     style=tk.ARC, outline=color, width=4)
+        c.create_oval(x-7, y-7, x+7, y+7, fill=color, outline="")
+        c.create_text(w/2, h*.965, text=f"{self.index+1} / 9    {warning}    Esc",
+                      fill=color, font=("Segoe UI", 13))
+        if len(self.samples) < 10:
+            return
+        if self.origin is None:
+            self.origin = [statistics.median(s[i] for s in self.samples) for i in (0, 1)]
+        self.points[slot] = float(statistics.median(s[2] for s in self.samples))
+        self.samples.clear()
+        self.last_good = None
+        self.index += 1
+        self.changed = now
+        if self.index == 9:
+            self.complete()
+
+    def complete(self):
+        title = localize("Калибровка глаз по 9 точкам")
+        if calibrated_span(self.points) is None:
+            if messagebox.askretrycancel(title, localize("Не удалось различить взгляд влево и вправо. Повторить?"),
+                                         parent=self.window):
+                self.index = -1
+                self.origin = None
+                return
+            self.close()
+            return
+        enable = not self.gaze
+        prompt = ("Сохранить калибровку и включить доворот глазами на 4°?" if enable else
+                  "Все 9 точек измерены. Сохранить калибровку?")
+        if not messagebox.askokcancel(title, localize(prompt),
+                                      parent=self.window):
+            self.close()
+            return
+        try:
+            changes = {"eyePoints": self.points}
+            if enable:
+                changes["gaze"] = 4
+            save_profile(changes)
+        except (OSError, ValueError) as error:
+            messagebox.showerror(title, str(error), parent=self.window)
+            self.close()
+            return
+        self.close(True)
 
 
 class Setup:
-    def __init__(self, root, camera):
+    def __init__(self, root, camera, calibrate=False):
         self.root, self.camera = root, camera
-        self.canvas = None
+        self.calibration = None
+        self.standalone = calibrate
         try:
-            self.settings, self.points = profile()
+            self.settings = profile()
         except (ValueError, KeyError, TypeError, OverflowError):
             # Keep damaged settings untouched until the user saves a replacement.
             self.settings = {key: opt[0] for key, opt in OPTIONS.items()}
-            self.points = None
-        self.control = Controller(self.settings, self.points) if self.points is not None else None
+        self.control = Controller(self.settings)
         root.title("GTA6Wheel  ·  GENERAL WEBCAM")
         root.resizable(False, False)
         panel = ttk.Frame(root, padding=18)
         panel.pack()
-        ttk.Label(panel, text=tr("Head and gaze tracking", "Обзор за рулём"), font=("Segoe UI", 16, "bold")).grid(
+        ttk.Label(panel, text=localize("Обзор за рулём"), font=("Segoe UI", 16, "bold")).grid(
             row=0, column=0, sticky="w")
         self.preview = ttk.Label(panel)
         self.preview.grid(row=1, column=0, padx=(0, 20))
         options = ttk.Frame(panel)
         options.grid(row=1, column=1, sticky="nw")
         for key, (default, low, high, label) in OPTIONS.items():
+            if key == "horizontal":
+                self.horizontal = tk.IntVar(value=self.settings[key])
+                ttk.Checkbutton(options, text=label, variable=self.horizontal,
+                                command=self.toggle_horizontal).pack(anchor="w", pady=4)
+                continue
             scale = tk.Scale(options, label=label, orient="horizontal", length=212,
                              from_=low, to=high, showvalue=True, highlightthickness=0,
                              command=lambda value, k=key: self.settings.update({k: int(value)}))
             scale.set(self.settings[key])
             scale.pack()
+            if key == "pitch":
+                self.pitch = scale
+            if key == "pitchGain":
+                self.pitch_gain = scale
+            if key == "gaze":
+                self.gaze = scale
+        self.toggle_horizontal()
         self.status = ttk.Label(panel, font=("Segoe UI", 10, "bold"))
         self.status.grid(row=2, column=0, sticky="w", pady=6)
-        self.quality = ttk.Label(panel)
-        self.quality.grid(row=3, column=0, columnspan=2, sticky="w")
-        self.center = ttk.Button(panel, text=tr("Recenter", "Задать центр"), command=lambda: self.control.reset())
+        self.center = ttk.Button(panel, text=localize("Задать центр"), command=lambda: self.control.reset())
         self.center.grid(row=2, column=1, sticky="e")
-        instructions = tr(
-            "Sit as you would while driving. Follow the dot with your eyes and keep your head straight.\n"
-            "Press Esc to exit calibration. Frames stay in your computer's memory.",
-            "Сядьте как за рулём. Во время калибровки следите глазами за точкой, держите голову прямо.\n"
-            "Для выхода из калибровки нажмите Esc. Кадры остаются в памяти компьютера.")
-        ttk.Label(panel, text=instructions, wraplength=660).grid(
+        ttk.Label(panel, text=localize("Сядьте как за рулём и смотрите прямо. Для повторной центровки в игре удерживайте PS 0,75 с.")).grid(
             row=4, column=0, columnspan=2, sticky="w", pady=12)
-        ttk.Button(panel, text=tr("Nine-point calibration", "Калибровка по 9 точкам"),
-                   command=self.begin).grid(row=5, column=0, sticky="w")
-        self.save = ttk.Button(panel, text=tr("Save and close", "Сохранить и закрыть"), command=self.finish)
+        self.save = ttk.Button(panel, text=localize("Сохранить и закрыть"), command=self.finish)
         self.save.grid(row=5, column=1, sticky="e")
-        self.refresh()
+        ttk.Button(panel, text=localize("Калибровать глаза…"), command=self.begin).grid(row=5, column=0, sticky="w")
+        if calibrate:
+            self.begin()
         self.tick()
 
-    def refresh(self):
-        self.save.configure(state="normal" if self.control is not None else "disabled")
-        self.center.configure(state="normal" if self.control is not None else "disabled")
-        text = tr("Calibration required", "Нужна калибровка")
-        if self.control is not None:
-            x, y = self.control.usable
-            text = tr("Horizontal and vertical gaze", "Глаза по горизонтали и вертикали") if x and y else (
-                tr("Horizontal gaze only", "Глаза только по горизонтали") if x else
-                tr("Vertical gaze only", "Глаза только по вертикали") if y else tr("Head only", "Только голова"))
-            if not (x and y):
-                text += tr("   ·   Weak gaze signal. Improve the lighting and repeat calibration.",
-                           "   ·   Слабый сигнал глаз. Улучшите освещение и повторите калибровку.")
-        self.quality.config(text=text)
-
     def begin(self):
-        self.window = tk.Toplevel(self.root)
-        self.window.attributes("-fullscreen", True)
-        self.window.bind("<Escape>", self.cancel)
-        self.window.protocol("WM_DELETE_WINDOW", self.cancel)
-        self.canvas = tk.Canvas(self.window, bg="#142729", highlightthickness=0)
-        self.canvas.pack(fill="both", expand=True)
-        self.window.focus_set()
-        self.samples, self.collected = [], []
-        self.changed = time.monotonic()
+        self.root.withdraw()
+        self.calibration = EyeCalibration(self.root, self.calibration_done, self.settings["gaze"])
 
-    def cancel(self, event=None):
-        self.canvas = None
-        self.window.destroy()
-        if self.control is not None:
-            self.control.reset()
+    def calibration_done(self, saved):
+        self.calibration = None
+        if saved and not self.settings["gaze"]:
+            self.settings["gaze"] = 4
+            self.gaze.set(4)
+        if self.standalone:
+            self.root.destroy()
+        else:
+            self.control = Controller(self.settings)
+            self.root.deiconify()
 
-    def calibrate(self, data, now):
-        if data is not None and not np.isfinite(data).all():
-            data = None
-        i = len(self.collected)
-        w, h = self.canvas.winfo_width(), self.canvas.winfo_height()
-        x, y = (TARGETS[i] * .39 + .5) * [w, h]
-        self.canvas.delete("all")
-        color = "#62e9ac" if data is not None else "#ffae85"
-        self.canvas.create_oval(x-19, y-19, x+19, y+19, outline=color, width=3)
-        self.canvas.create_oval(x-5, y-5, x+5, y+5, fill="white", outline="")
-        label = f"{i+1} / 9" if data is not None else tr("Eyes not detected", "Глаза не видны")
-        self.canvas.create_text(w/2, h*.96, text=label + tr("    ·    Esc to cancel", "    ·    Esc для отмены"), fill="white",
-                                font=("Segoe UI", 13))
-        if now - self.changed > .7 and data is not None:
-            self.samples.append(data)
-        if len(self.samples) >= 10 and now - self.changed >= 1.35:
-            self.collected.append(np.median(self.samples, axis=0))
-            self.samples = []
-            self.changed = now
-            if len(self.collected) == 9:
-                self.points = np.array(self.collected)
-                self.control = Controller(self.settings, self.points)
-                self.cancel()
-                self.refresh()
+    def toggle_horizontal(self):
+        self.settings["horizontal"] = self.horizontal.get()
+        self.pitch.configure(state="disabled" if self.horizontal.get() else "normal")
+        self.pitch_gain.configure(state=self.pitch["state"])
 
     def tick(self):
         try:
@@ -121,42 +221,37 @@ class Setup:
             self.root.destroy()
             return
         now = time.monotonic()
-        if self.canvas is not None:
-            self.calibrate(data, now)
-        else:
-            image = Image.fromarray(rgb[:, ::-1]).resize((448, 336))
-            self.image = ImageTk.PhotoImage(image)
-            self.preview.configure(image=self.image)
-            label = tr("Face not detected", "Лицо не видно") if data is None else (
-                tr("Eyes detected", "Глаза видны") if np.isfinite(data).all() else tr("Head detected", "Вижу голову"))
-            if self.control is not None:
-                pose = self.control.update(data, now)
-                if pose is not None:
-                    yaw, pitch = pose
-                    head = data[2] - self.control.center[2]
-                    label = tr(f"Head {head:+.1f}°   ·   Yaw {yaw/100:+.1f}°   ·   Pitch {pitch/100:+.1f}°",
-                               f"Голова {head:+.1f}°   ·   Обзор {yaw/100:+.1f}°   ·   Наклон {pitch/100:+.1f}°")
-                elif data is not None:
-                    label = tr("Look straight ahead while the tracker centers…", "Смотрите прямо, определяю центр…")
-            self.status.config(text=label)
+        if self.calibration is not None:
+            self.calibration.tick(data, now)
+            if self.calibration is not None or not self.standalone:
+                self.root.after(10, self.tick)
+            return
+        image = Image.fromarray(rgb[:, ::-1]).resize((448, 336))
+        self.image = ImageTk.PhotoImage(image)
+        self.preview.configure(image=self.image)
+        pose = self.control.update(data, now)
+        label = localize("Лицо не видно") if data is None else localize("Смотрите прямо, определяю центр…")
+        if pose is not None:
+            yaw, pitch = pose
+            label = localize("Голова {0:+.1f}°   ·   Обзор {1:+.1f}°   ·   Наклон {2:+.1f}°").format(
+                data[0] - self.control.center[0], yaw / 100, pitch / 100)
+        self.status.config(text=label)
         self.root.after(10, self.tick)
 
     def finish(self):
-        PROFILE.parent.mkdir(parents=True, exist_ok=True)
-        temp = PROFILE.with_suffix(".tmp")
-        temp.write_text(json.dumps(dict(self.settings, points=self.points.tolist())), encoding="utf-8")
-        temp.replace(PROFILE)
+        save_profile(self.settings)
         self.root.destroy()
 
 
-def setup():
+def setup(calibrate=False):
     ctypes.windll.user32.SetProcessDPIAware()
     root = tk.Tk()
     root.withdraw()
-    camera = Camera()
+    camera = Camera(eyes=True)
     try:
-        ui = Setup(root, camera)
-        root.deiconify()
+        ui = Setup(root, camera, calibrate)
+        if not calibrate:
+            root.deiconify()
         root.mainloop()
     finally:
         camera.close()

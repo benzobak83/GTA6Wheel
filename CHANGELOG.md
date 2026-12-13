@@ -2,6 +2,12 @@
 
 [Русская версия](CHANGELOG.ru.md)
 
+## 0.11.0-preview
+
+- Smoother side views and independent yaw and pitch control. Releasing the D-pad no longer forces a return to center. Hold PS for 0.75 seconds to recenter.
+- Head Look defaults to 230% yaw gain and 151% pitch gain, limits of 110° and 20°, a 2° dead zone and 75 ms smoothing. Gaze offset starts at 0°. Turn off vehicle camera auto-centering in Vodka when using head tracking.
+- Eye tracking is optional. Select **Calibrate eyes…** and follow the nine points with your eyes while keeping your head straight.
+
 ## 0.10.1-preview
 
 - The launcher defaults to the Windows display language, with English as the fallback. The launcher, console, and webcam calibration support English and Russian. Language choice is saved.

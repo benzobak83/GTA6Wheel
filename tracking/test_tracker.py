@@ -6,19 +6,15 @@ from unittest.mock import patch
 import numpy as np
 
 import tracker
-from tracker import Controller, TARGETS
-
-
-def points():
-    return np.column_stack((TARGETS * [-.08, .045], np.zeros((9, 2))))
+from tracker import Controller
 
 
 class TrackingTests(unittest.TestCase):
     def setUp(self):
         self.settings = {key: opt[0] for key, opt in tracker.OPTIONS.items()}
-        self.controller = Controller(self.settings, points())
+        self.controller = Controller(self.settings)
 
-    def settle(self, sample, frames=30):
+    def settle(self, sample, frames=60):
         result = None
         for _ in range(frames):
             self.now += 1 / 30
@@ -27,73 +23,82 @@ class TrackingTests(unittest.TestCase):
 
     def start(self):
         self.now = 0
-        self.assertIsNone(self.settle(points()[4], 5))
-        self.assertEqual(self.settle(points()[4]), (0, 0))
+        self.assertIsNone(self.settle(np.zeros(2), 5))
+        self.assertEqual(self.settle(np.zeros(2)), (0, 0))
 
     def test_absolute_hold_reverse_and_return(self):
         self.start()
         for direction in [-1, 1]:
-            turned = np.array([0, 0, direction * 20., 0])
-            self.assertEqual(self.settle(turned), (direction * 5400, 0))
-            self.assertEqual(self.settle(turned, 180), (direction * 5400, 0))
-        self.assertEqual(self.settle(points()[4]), (0, 0))
+            turned = np.array([direction * 20., 0])
+            self.assertEqual(self.settle(turned), (direction * 4140, 0))
+            self.assertEqual(self.settle(turned, 180), (direction * 4140, 0))
+        self.assertEqual(self.settle(np.zeros(2)), (0, 0))
 
-    def test_eye_only_glances_and_pitch_signs(self):
+    def test_horizontal_default_and_toggle(self):
         self.start()
-        for idx in (1, 3, 5, 7):
-            result = self.settle(points()[idx])
-            np.testing.assert_array_equal(np.sign(result), TARGETS[idx])
-            self.assertEqual(self.settle(points()[4]), (0, 0))
+        self.assertEqual(self.settings["horizontal"], 0)
+        self.settings["horizontal"] = 1
+        sample = np.array([20., -30.])
+        self.assertEqual(self.settle(sample), (4140, 0))
+        self.assertEqual(self.settle(np.zeros(2)), (0, 0))
+        self.settings["horizontal"] = 0
+        self.assertEqual(self.settle(sample), (4140, -2000))
+        self.settings["horizontal"] = 1
+        self.assertEqual(self.settle(sample, 1), (4140, 0))
 
-    def test_turning_head_while_looking_back_at_screen(self):
+    def test_neutral_zone(self):
         self.start()
-        self.assertEqual(self.settle(np.array([.08, .045, 25., 0])), (6900, 0))
+        self.assertEqual(self.settle(np.array([2., 0.])), (0, 0))
+        self.assertAlmostEqual(self.settle(np.array([3., 0.]))[0], 173, delta=1)
 
     def test_head_limits_and_one_to_one(self):
+        self.settings["horizontal"] = 0
         self.start()
-        self.assertEqual(self.settle(np.array([0, 0, 60., -30.])), (8500, -2500))
-        self.settings.update(head=100, eyes=0, dead=0, pitch=0)
-        self.assertEqual(self.settle(np.array([.08, 0, -18., 10.])), (-1800, 0))
+        self.assertEqual(self.settle(np.array([60., -30.])), (11000, -2000))
+        self.settings.update(head=100, dead=0, pitch=0)
+        self.assertEqual(self.settle(np.array([-18., 10.])), (-1800, 0))
         self.settings["pitch"] = 25
-        self.assertEqual(self.settle(np.array([.08, 0, -18., 10.])), (-1800, 1000))
+        self.assertEqual(self.settle(np.array([-18., 10.])), (-1800, 1510))
 
     def test_blink_preserves_head_and_missing_face_releases(self):
         self.start()
-        sample = np.array([np.nan, np.nan, -20., 0])
-        self.assertEqual(self.settle(sample), (-5400, 0))
+        sample = np.array([-20., 0])
+        self.assertEqual(self.settle(sample), (-4140, 0))
         self.assertIsNone(self.settle(None))
-        self.assertEqual(self.settle(sample), (-5400, 0))
-        self.assertEqual(self.settle(points()[4]), (0, 0))
+        self.assertEqual(self.settle(sample), (-4140, 0))
+        self.assertEqual(self.settle(np.zeros(2)), (0, 0))
+
+    def test_single_bad_frame_and_short_blink(self):
+        self.settings["horizontal"] = 1
+        self.start()
+        self.assertEqual(self.settle(np.array([40., -20.]), 1), (0, 0))
+        self.assertEqual(self.settle(np.zeros(2), 3), (0, 0))
+        glance = self.settle(np.zeros(2))
+        closed = np.array([0., 0.])
+        self.assertEqual(self.settle(closed, 4), glance)
+        self.assertEqual(self.settle(closed), (0, 0))
 
     def test_center_capture_and_recenter(self):
         self.now = 0
-        new_center = np.array([0, 0, -8., 7.])
+        new_center = np.array([-8., 7.])
         self.assertEqual(self.settle(new_center), (0, 0))
-        self.assertEqual(self.settle(new_center + [0, 0, 1., -1.]), (0, 0))
-        self.assertEqual(self.settle(new_center + [0, 0, 20., 0]), (5400, 0))
+        self.assertEqual(self.settle(new_center + [1., -1.]), (0, 0))
+        self.assertEqual(self.settle(new_center + [20., 0]), (4140, 0))
         self.controller.reset()
-        self.assertEqual(self.settle(points()[4]), (0, 0))
-
-    def test_head_survives_bad_gaze_calibration(self):
-        self.controller = Controller(self.settings, np.zeros((9, 4)))
-        self.start()
-        self.assertFalse(self.controller.usable.any())
-        self.assertEqual(self.settle(points()[5]), (0, 0))
-        self.assertEqual(self.settle(np.array([0, 0, -12., 0])), (-3000, 0))
+        self.assertEqual(self.settle(np.zeros(2)), (0, 0))
 
     def test_landmark_pose_has_correct_sign_and_scale_during_blink(self):
         from types import SimpleNamespace
         for angle in (-30, 0, 20):
             a = np.radians(angle)
-            landmarks = [SimpleNamespace(x=.5, y=.5, z=0.) for _ in range(478)]
+            landmarks = [SimpleNamespace(x=.5, y=.5, z=0.) for _ in range(468)]
             for i, size in [(33,-.1), (263,.1), (127,-.12), (356,.12)]:
                 landmarks[i].x += size * np.cos(a)
                 landmarks[i].z -= size * np.sin(a)
             landmarks[10].y -= .15
             landmarks[152].y += .15
             raw = tracker.features(SimpleNamespace(landmark=landmarks), 640, 480)
-            self.assertTrue(np.isnan(raw[:2]).all())
-            np.testing.assert_allclose(raw[2:], [angle, 0], atol=.01)
+            np.testing.assert_allclose(raw, [angle, 0], atol=.01)
 
     def test_setup_with_simulated_camera(self):
         import tkinter as tk
@@ -101,7 +106,7 @@ class TrackingTests(unittest.TestCase):
 
         class FakeCamera:
             def read(self):
-                return 1, np.zeros((480, 640, 3), dtype=np.uint8), np.zeros(4)
+                return 1, np.zeros((480, 640, 3), dtype=np.uint8), np.zeros(2)
 
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "look.json"
@@ -109,14 +114,20 @@ class TrackingTests(unittest.TestCase):
                 root = tk.Tk()
                 root.withdraw()
                 window = setup_ui.Setup(root, FakeCamera())
-                window.begin()
-                window.window.withdraw()
-                for point in points():
-                    for _ in range(10):
-                        window.calibrate(point, window.changed + 1.5)
-                self.assertTrue(window.control.usable.all())
+                self.assertEqual(str(window.pitch["state"]), "normal")
+                window.horizontal.set(1)
+                window.toggle_horizontal()
+                self.assertEqual(str(window.pitch["state"]), "disabled")
+                window.horizontal.set(0)
+                window.toggle_horizontal()
+                self.assertEqual(str(window.pitch["state"]), "normal")
                 window.finish()
-                np.testing.assert_array_equal(tracker.profile()[1], points())
+                self.assertEqual(tracker.profile()["horizontal"], 0)
+                import json
+                old = json.loads(path.read_text())
+                del old["horizontal"]
+                path.write_text(json.dumps(old))
+                self.assertEqual(tracker.profile()["horizontal"], 0)
 
 
 if __name__ == "__main__":

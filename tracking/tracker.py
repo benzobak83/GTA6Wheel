@@ -1,4 +1,4 @@
-"""GENERAL WEBCAM -> calibrated hybrid gaze and head input. No frame storage."""
+"""GENERAL WEBCAM -> head orientation. No frame storage."""
 import ctypes
 import json
 import math
@@ -29,36 +29,81 @@ def use_russian():
     return sys.platform == "win32" and (ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3ff) == 0x19
 
 
-RUSSIAN = use_russian()
+def localization():
+    if not use_russian():
+        return json.loads(Path(__file__).with_name("english.json").read_text(encoding="utf-8"))
+    return {}
 
 
-def tr(english, russian):
-    return russian if RUSSIAN else english
+TRANSLATIONS = localization()
 
 
-TARGETS = np.array([(x, y) for y in (-1, 0, 1) for x in (-1, 0, 1)])
+def localize(text):
+    return TRANSLATIONS.get(text, text)
+
+
 # All physical angles and UI limits use degrees.
 OPTIONS = {
-    key: (spec["initial"], spec["min"], spec["max"], tr(spec["labelEn"], spec["label"]))
+    key: (spec["initial"], spec["min"], spec["max"], localize(spec["label"]))
     for key, spec in json.loads(Path(__file__).with_name("options.json").read_text(encoding="utf-8")).items()
 }
 
 
 def profile():
-    defaults = {k: v[0] for k, v in OPTIONS.items()}
-    path = PROFILE if PROFILE.exists() else PROFILE.with_name("look-v1.json")
-    if not path.exists():
-        return defaults, None
-    data = json.loads(path.read_text(encoding="utf-8"))
-    # Reuse the iris calibration only. Old pulse/speed and face offsets
-    # are not angles and the original profile belongs to the old launcher.
-    settings = defaults if path != PROFILE else {
-        k: int(np.clip(data[k], low, high)) for k, (_, low, high, _) in OPTIONS.items()
-    }
-    points = np.array(data["points"], dtype=float)
-    if points.shape != (9, 4) or not np.isfinite(points).all():
-        raise ValueError(tr("Repeat calibration.", "Повторите калибровку."))
-    return settings, points
+    data = json.loads(PROFILE.read_text(encoding="utf-8")) if PROFILE.exists() else {}
+    return {k: int(np.clip(data.get(k, default), low, high))
+            for k, (default, low, high, _) in OPTIONS.items()}
+
+
+def calibrated_span(samples):
+    # Each row of the screen has a left, centre and right measurement.
+    points = np.asarray(samples, dtype=float)
+    if points.shape != (9,) or not np.isfinite(points).all():
+        return None
+    grid = points.reshape(3, 3)
+    left, middle, right = np.median(grid, axis=0)
+    if (.025 < middle - right < .13 and .025 < left - middle < .13
+            and np.all(grid[:, 0] > grid[:, 2])):
+        return (left - right) / 2
+    return None
+
+
+def eye_range():
+    # Legacy nine-point samples store horizontal iris displacement in eye widths.
+    # Use only the span. Neutral is captured again at startup and on PS.
+    for path in (PROFILE, PROFILE.with_name("look-pose-v1.before-head-only.json"),
+                 PROFILE.with_name("look-v1.json")):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if "eyePoints" in data:
+                span = calibrated_span(data["eyePoints"])
+                if span is not None:
+                    return span
+            points = np.asarray(data["points"], dtype=float)
+            if points.shape == (9, 4):
+                span = calibrated_span(points[:, 0])
+                if span is not None:
+                    return span
+        except (OSError, KeyError, ValueError, TypeError):
+            continue
+    return .055
+
+
+def iris_offset(pt):
+    offsets = []
+    for a, b, top, bottom, iris in ((33, 133, 159, 145, 468), (362, 263, 386, 374, 473)):
+        axis = (pt(b) - pt(a))[:2]
+        size = axis @ axis
+        lid = (pt(bottom) - pt(top))[:2]
+        if size < 12**2 or lid @ np.array([-axis[1], axis[0]]) < .14 * size:
+            return np.nan
+        offset = (pt(iris) - (pt(a) + pt(b)) / 2)[:2] @ axis / size
+        if abs(offset) > .25:
+            return np.nan
+        offsets.append(offset)
+    # Each eye has its own resting offset. Their constant difference cancels
+    # when we subtract the binocular centre captured at startup or with PS.
+    return float(np.mean(offsets))
 
 
 def features(face, width, height):
@@ -76,92 +121,114 @@ def features(face, width, height):
         return None
     yaw = math.degrees(math.atan2(normal[0], normal[2]))
     pitch = math.degrees(math.atan2(-normal[1], math.hypot(normal[0], normal[2])))
-    eyes = []
-    for a, b, top, bottom, iris in ((33, 133, 159, 145, 468), (362, 263, 386, 374, 473)):
-        axis = (pt(b) - pt(a))[:2]
-        size = axis @ axis
-        vertical = np.array([-axis[1], axis[0]])
-        if size < 12**2 or (pt(bottom) - pt(top))[:2] @ vertical < .13 * size:
-            return np.array([np.nan, np.nan, yaw, pitch])
-        delta = (pt(iris) - (pt(a) + pt(b)) / 2)[:2]
-        eyes.append(np.array([delta @ axis, delta @ vertical]) / size)
-    return np.r_[np.mean(eyes, axis=0), yaw, pitch]
+    if len(face.landmark) >= 478:
+        return np.array([yaw, pitch, iris_offset(pt)])
+    return np.array([yaw, pitch])
 
 
 class Controller:
     """Absolute target in hundredths of a degree. None releases the camera."""
-    def __init__(self, settings, points):
+    def __init__(self, settings):
         self.settings = settings
-        self.center = points[4].copy()
-        eye = points[:, :2] - self.center[:2]
-        slope = (eye * TARGETS).sum(axis=0) / 6
-        residual = np.sqrt(np.mean((eye - TARGETS * slope)**2, axis=0))
-        self.usable = (abs(slope) >= [.012, .006]) & (residual < abs(slope) * .85)
-        self.scale = np.divide(1., slope, out=np.zeros(2), where=self.usable)
+        self.center = np.zeros(2)
+        self.eye_span = eye_range()
         self.reset()
 
     def reset(self):
         self.filtered = np.zeros(2)
+        self.previous = None
         self.last = None
         self.neutral = []
+        self.eye_samples = []
+        self.eye_center = None
+        self.eye_time = -math.inf
+        self.eye_turn = 0.
         self.ready = False
 
     def update(self, sample, now):
-        if sample is None or not np.isfinite(sample[2:]).all():
+        if sample is None or not np.isfinite(sample[:2]).all():
             self.last = None
+            self.previous = None
             self.neutral.clear()
+            self.eye_samples.clear()
+            self.eye_turn = 0.
             return None
+        eye = sample[2] if len(sample) > 2 else np.nan
+        sample = sample[:2]
         if not self.ready:
             # One quiet, forward-facing interval at startup or after PS.
             # Do not silently recalibrate on blinks or face reacquisition.
             if self.neutral and (now - self.neutral[-1][0] > .17 or
-                    max(abs(sample[2:] - self.neutral[0][1][2:])) > 3):
+                    max(abs(sample - self.neutral[0][1])) > 3):
                 self.neutral.clear()
+                self.eye_samples.clear()
+            if np.isfinite(eye):
+                self.eye_samples.append(eye)
             self.neutral.append((now, sample.copy()))
             if len(self.neutral) < 6 or now - self.neutral[0][0] < .30:
                 return None
             frames = np.array([x for _, x in self.neutral])
-            self.center[2:] = np.median(frames[:, 2:], axis=0)
-            valid = frames[np.isfinite(frames[:, :2]).all(axis=1)]
-            if len(valid) >= 3:
-                self.center[:2] = np.median(valid[:, :2], axis=0)
+            self.center = np.median(frames, axis=0)
+            if len(self.eye_samples) >= 3:
+                self.eye_center = np.median(self.eye_samples)
+            self.eye_samples.clear()
             self.neutral.clear()
             self.ready = True
         dt = .033 if self.last is None else min(.10, max(0., now - self.last))
         self.last = now
         s = self.settings
         delta = sample - self.center
-        # The dead zone belongs to physical head movement. It must not
-        # swallow an intentional glance made with the eyes alone.
-        head = np.sign(delta[2:]) * np.maximum(0., abs(delta[2:]) - s["dead"])
-        turn = head * (s["head"] / 100)
-        iris = np.clip(np.nan_to_num(delta[:2]) * self.scale, -1., 1.)
-        gaze = np.sign(iris) * np.maximum(0., abs(iris) - [.35, .55]) / [.65, .45]
-        # At a mirror the eyes counter-rotate toward the monitor. Fade the
-        # iris contribution so it cannot cancel a deliberate head turn.
-        fade = max(0., 1. - np.linalg.norm(head) / 15.) if s["head"] else 1.
-        target = turn + gaze * s["eyes"] * fade * [1., .45]
-        limits = np.array([s["yaw"], s["pitch"]])
+        # Ease out of the dead zone over two degrees without a jump in gain.
+        distance = np.maximum(0., abs(delta) - s["dead"])
+        if s["dead"]:
+            distance *= np.minimum(1., distance / 2.) * (2. - np.minimum(1., distance / 2.))
+        target = np.sign(delta) * distance * np.array([s["head"], s["pitchGain"]]) / 100
+        if s["gaze"] and self.eye_center is not None:
+            # Median rejects isolated landmark errors. Hold through short blinks.
+            if np.isfinite(eye):
+                if now - self.eye_time > .16:
+                    self.eye_samples.clear()
+                self.eye_time = now
+                self.eye_samples.append(eye)
+                self.eye_samples = self.eye_samples[-3:]
+                if len(self.eye_samples) == 3:
+                    offset = (self.eye_center - np.median(self.eye_samples)) / self.eye_span
+                    amount = np.clip((abs(offset) - .42) / .58, 0., 1.)
+                    self.eye_turn = np.sign(offset) * amount * amount * (3 - 2 * amount)
+            elif now - self.eye_time > .16:
+                self.eye_turn = 0.
+            fade = max(0., 1. - abs(delta[0]) / 12.)
+            target[0] += self.eye_turn * s["gaze"] * fade
+        limits = np.array([s["yaw"], 0 if s["horizontal"] else s["pitch"]])
         target = np.clip(target, -limits, limits)
-        self.filtered += (target - self.filtered) * (1 - math.exp(-1000 * dt / s["smooth"]))
+        # Only wait for confirmation on an implausibly large single-frame jump.
+        if self.previous is not None and dt < .10:
+            jump = abs(target - self.previous) > max(30., 1000 * dt)
+            self.previous = target
+            target = np.where(jump & (abs(target - self.filtered) > 30.), self.filtered, target)
+        else:
+            self.previous = target
+        # Keep small movements steady while responding to a turn immediately.
+        error = target - self.filtered
+        tau = np.maximum(15., s["smooth"] / (1. + abs(error) / 4.))
+        self.filtered += error * (1. - np.exp(-1000 * dt / tau))
         self.filtered = np.clip(self.filtered, -limits, limits)
         self.filtered[(target == 0) & (abs(self.filtered) < .15)] = 0
         return tuple(np.rint(self.filtered * 100).astype(int))
 
 
 class Camera:
-    def __init__(self):
+    def __init__(self, eyes=False):
         devices = [d for d in enumerate_cameras(cv2.CAP_DSHOW)
                    if d.name.strip().upper() == "GENERAL WEBCAM" and (d.vid, d.pid) == (0x1b3f, 0x2247)]
         if len(devices) != 1:
-            raise RuntimeError(tr("Connect one GENERAL WEBCAM (1B3F:2247).", "Подключите одну GENERAL WEBCAM (1B3F:2247)."))
+            raise RuntimeError(localize("Подключите одну GENERAL WEBCAM (1B3F:2247)."))
         self.cap = cv2.VideoCapture(devices[0].index, cv2.CAP_DSHOW)
         if not self.cap.isOpened():
-            raise RuntimeError(tr("The camera is busy or unavailable. Check camera access in Windows.",
-                                  "Камера занята или недоступна. Проверьте доступ в Windows."))
+            raise RuntimeError(localize("Камера занята или недоступна. Проверьте доступ в Windows."))
         self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
         self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
-        self.mesh = mp.solutions.face_mesh.FaceMesh(max_num_faces=1, refine_landmarks=True,
+        self.mesh = mp.solutions.face_mesh.FaceMesh(max_num_faces=1, refine_landmarks=eyes,
                                                    min_detection_confidence=.6, min_tracking_confidence=.6)
 
     def read(self):
@@ -169,7 +236,7 @@ class Camera:
         stamp = ctypes.c_longlong()
         ctypes.windll.kernel32.QueryPerformanceCounter(ctypes.byref(stamp))
         if not ok:
-            raise RuntimeError(tr("Could not read a frame from GENERAL WEBCAM.", "Не удалось получить кадр GENERAL WEBCAM."))
+            raise RuntimeError(localize("Не удалось получить кадр GENERAL WEBCAM."))
         rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
         faces = self.mesh.process(rgb).multi_face_landmarks
         data = features(faces[0], image.shape[1], image.shape[0]) if faces else None
@@ -207,7 +274,7 @@ def main():
     cv2.setNumThreads(1)
     if "--setup" in sys.argv:
         from setup_ui import setup
-        setup()
+        setup(calibrate="--calibrate-eyes" in sys.argv)
         return
     if "--probe" in sys.argv:
         camera = Camera()
@@ -218,12 +285,10 @@ def main():
         finally:
             camera.close()
         return
-    settings, points = profile()
-    if points is None:
-        raise RuntimeError(tr("Calibrate gaze tracking first.", "Сначала выполните настройку взгляда."))
-    camera = Camera()
+    settings = profile()
+    camera = Camera(eyes=settings["gaze"] > 0)
     try:
-        stream(camera, Controller(settings, points))
+        stream(camera, Controller(settings))
     finally:
         camera.close()
 

@@ -1,8 +1,58 @@
 {
-  "head":   {"label":"Усиление головы, %", "labelEn":"Head gain, %",        "initial":300, "min":0,  "max":600},
-  "eyes":   {"label":"Доворот глазами, °", "labelEn":"Gaze offset, °",      "initial":16,  "min":0,  "max":40},
-  "yaw":    {"label":"По горизонтали, °",  "labelEn":"Horizontal limit, °", "initial":85,  "min":30, "max":110},
-  "pitch":  {"label":"По вертикали, °",    "labelEn":"Vertical limit, °",   "initial":25,  "min":0,  "max":45},
-  "dead":   {"label":"Зона покоя, °",      "labelEn":"Dead zone, °",        "initial":2,   "min":0,  "max":8},
-  "smooth": {"label":"Сглаживание, мс",    "labelEn":"Smoothing, ms",       "initial":65,  "min":15, "max":300}
+  "head": {
+    "label": "Поворот головы, %",
+    "initial": 230,
+    "min": 0,
+    "max": 600,
+    "labelEn": "Yaw gain, %"
+  },
+  "pitchGain": {
+    "label": "Наклон головы, %",
+    "initial": 151,
+    "min": 0,
+    "max": 400,
+    "labelEn": "Pitch gain, %"
+  },
+  "gaze": {
+    "label": "Доворот глазами, °",
+    "initial": 0,
+    "min": 0,
+    "max": 10,
+    "labelEn": "Eye assist, °"
+  },
+  "yaw": {
+    "label": "По горизонтали, °",
+    "initial": 110,
+    "min": 30,
+    "max": 110,
+    "labelEn": "Horizontal range, °"
+  },
+  "horizontal": {
+    "label": "Только по горизонтали",
+    "initial": 0,
+    "min": 0,
+    "max": 1,
+    "labelEn": "Horizontal only"
+  },
+  "pitch": {
+    "label": "По вертикали, °",
+    "initial": 20,
+    "min": 0,
+    "max": 45,
+    "labelEn": "Vertical range, °"
+  },
+  "dead": {
+    "label": "Зона покоя, °",
+    "initial": 2,
+    "min": 0,
+    "max": 8,
+    "labelEn": "Dead zone, °"
+  },
+  "smooth": {
+    "label": "Сглаживание, мс",
+    "initial": 75,
+    "min": 15,
+    "max": 300,
+    "labelEn": "Smoothing, ms"
+  }
 }

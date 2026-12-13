@@ -146,7 +146,9 @@ internal sealed partial class MainForm : Form
             ExpandLook(view.LookExpanded);
             if (view.LookDraft != null)
             {
-                foreach (var (key, value) in view.LookDraft) inputs[key].Value = value;
+                foreach (var (key, value) in view.LookDraft)
+                    if (key == "horizontal") horizontalOnly.Checked = value != 0;
+                    else inputs[key].Value = value;
             }
         }
         status.Text = T("Looking for DirectInput devices…", "Поиск устройств DirectInput…");
@@ -166,6 +168,7 @@ internal sealed partial class MainForm : Form
         }
 
         var draft = dirty ? inputs.ToDictionary(p => p.Key, p => (int)p.Value.Value) : null;
+        if (draft != null) draft["horizontal"] = horizontalOnly.Checked ? 1 : 0;
         var bounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
         LanguageChange = (choice, new SessionView(bounds, WindowState, roadSettings,
             useRoad.Checked, strength.Value, useLook.Checked, editing, draft));
