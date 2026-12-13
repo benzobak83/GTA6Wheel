@@ -7,6 +7,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Using Include="GTA6Wheel.UiText" Static="true" />
     <!-- Keep DirectInput effect commands outside the passive S1 assembly. -->
     <Compile Remove="ForceDevice.cs;force/**/*.cs" />
     <ProjectReference Include="force/GTA6Wheel.Force.csproj" />

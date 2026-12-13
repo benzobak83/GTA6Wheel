@@ -3,11 +3,11 @@ namespace GTA6Wheel.Launcher;
 internal sealed partial class MainForm
 {
     private readonly Button setupLook = new();
-    private readonly Button editLook = new() { Text = "Параметры" };
-    private readonly Button saveLook = new() { Text = "Сохранить", Enabled = false };
+    private readonly Button editLook = new() { Text = T("Settings", "Параметры") };
+    private readonly Button saveLook = new() { Text = T("Save", "Сохранить"), Enabled = false };
     private readonly CheckBox useLook = new()
     {
-        Text = "Включать при заезде", AutoSize = true, Margin = new Padding(12, 10, 0, 0)
+        Text = T("Enable while driving", "Включать при заезде"), AutoSize = true, Margin = new Padding(12, 10, 0, 0)
     };
     private readonly Label cameraStatus = new() { AutoSize = true, MaximumSize = new Size(565, 0) };
     private readonly TableLayoutPanel lookFields = new()
@@ -21,14 +21,14 @@ internal sealed partial class MainForm
 
     private Control LookPanel()
     {
-        var defaults = new Button { Text = "По умолчанию" };
-        var direct = new Button { Text = "Голова 1:1" };
+        var defaults = new Button { Text = T("Defaults", "По умолчанию") };
+        var direct = new Button { Text = T("Head 1:1", "Голова 1:1") };
         foreach (var button in new[] { setupLook, editLook, defaults, direct, saveLook }) StyleButton(button);
         foreach (var (key, option) in LookProfile.Options)
         {
             var input = new NumericUpDown
             {
-                AccessibleName = option.Label, Minimum = option.Min, Maximum = option.Max,
+                AccessibleName = option.DisplayLabel, Minimum = option.Min, Maximum = option.Max,
                 Value = option.Initial, Width = 70, Margin = new Padding(3, 3, 16, 3)
             };
             input.ValueChanged += (_, _) =>
@@ -36,7 +36,7 @@ internal sealed partial class MainForm
                 if (!loading) dirty = saveLook.Enabled = true;
             };
             inputs.Add(key, input);
-            lookFields.Controls.Add(TextLabel(option.Label));
+            lookFields.Controls.Add(TextLabel(option.DisplayLabel));
             lookFields.Controls.Add(input);
         }
         var actions = Row(saveLook, direct, defaults);
@@ -62,14 +62,14 @@ internal sealed partial class MainForm
             if (installingLook != null) installingLook.Cancel();
             else await RunOperation(PrepareLook);
         };
-        return Section("Обзор по положению головы  ·  GENERAL WEBCAM",
+        return Section(T("Head tracking  ·  GENERAL WEBCAM", "Обзор по положению головы  ·  GENERAL WEBCAM"),
             Row(setupLook, editLook, useLook), cameraStatus, lookFields);
     }
 
     private void ExpandLook(bool expand)
     {
         editing = lookFields.Visible = expand;
-        editLook.Text = expand ? "Свернуть" : "Параметры";
+        editLook.Text = expand ? T("Collapse", "Свернуть") : T("Settings", "Параметры");
     }
 
     private void UpdateLookButtons()
@@ -81,7 +81,7 @@ internal sealed partial class MainForm
 
     private void RefreshLook()
     {
-        setupLook.Text = Webcam.Available ? "Настроить взгляд…" : "Установить модуль";
+        setupLook.Text = Webcam.Available ? T("Calibrate gaze…", "Настроить взгляд…") : T("Install tracking", "Установить модуль");
         Dictionary<string, int>? values = null;
         try { values = LookProfile.Load(Webcam.ProfilePath); }
         catch (Exception ex) when (IsDeviceError(ex)) { status.Text = ErrorMessage(ex); }
@@ -99,10 +99,10 @@ internal sealed partial class MainForm
             loading = false;
             saveLook.Enabled = false;
         }
-        cameraStatus.Text = !Webcam.Bundled ? "Не хватает файлов модуля. Проверьте папку tracking и Start-EyeTrack.cmd."
-            : !Webcam.Available ? "Для установки нужны Python 3.12 x64 и интернет. Камера пока выключена."
-            : !calibrated ? "Для включения пройдите калибровку по 9 точкам."
-            : "При запуске смотрите прямо. Чтобы задать центр заново, удерживайте PS 0,75 с.";
+        cameraStatus.Text = !Webcam.Bundled ? T("Tracking files are missing. Check the tracking folder and Start-EyeTrack.cmd.", "Не хватает файлов модуля. Проверьте папку tracking и Start-EyeTrack.cmd.")
+            : !Webcam.Available ? T("Installation requires Python 3.12 x64 and an internet connection. The camera is off.", "Для установки нужны Python 3.12 x64 и интернет. Камера пока выключена.")
+            : !calibrated ? T("Complete the nine-point calibration to enable tracking.", "Для включения пройдите калибровку по 9 точкам.")
+            : T("Look straight ahead at startup. Hold PS for 0.75 seconds to recenter.", "При запуске смотрите прямо. Чтобы задать центр заново, удерживайте PS 0,75 с.");
         UpdateLookButtons();
     }
 
@@ -113,12 +113,12 @@ internal sealed partial class MainForm
         {
             LookProfile.Save(Webcam.ProfilePath, inputs.ToDictionary(p => p.Key, p => (int)p.Value.Value));
             dirty = saveLook.Enabled = false;
-            cameraStatus.Text = "Параметры сохранены. Калибровка осталась прежней.";
+            cameraStatus.Text = T("Settings saved. Calibration data was kept.", "Параметры сохранены. Калибровка осталась прежней.");
             return true;
         }
         catch (Exception ex) when (IsDeviceError(ex))
         {
-            MessageBox.Show(this, ErrorMessage(ex), "Не удалось сохранить параметры обзора",
+            MessageBox.Show(this, ErrorMessage(ex), T("Could not save head tracking settings", "Не удалось сохранить параметры обзора"),
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return false;
         }
@@ -131,18 +131,18 @@ internal sealed partial class MainForm
             if (Webcam.Available)
             {
                 if (!SaveLook()) return;
-                cameraStatus.Text = "Открываю окно калибровки…";
+                cameraStatus.Text = T("Opening calibration…", "Открываю окно калибровки…");
                 await Webcam.Setup();
                 return;
             }
             using var cancel = new CancellationTokenSource();
             installingLook = cancel;
-            setupLook.Text = "Отменить установку";
+            setupLook.Text = T("Cancel installation", "Отменить установку");
             UpdateLookButtons();
-            cameraStatus.Text = "Подготовка Python и установка зависимостей…";
+            cameraStatus.Text = T("Setting up Python and installing dependencies…", "Подготовка Python и установка зависимостей…");
             await Webcam.Install(cancel.Token);
         }
-        catch (OperationCanceledException) { status.Text = "Установка модуля отменена."; }
+        catch (OperationCanceledException) { status.Text = T("Tracking installation canceled.", "Установка модуля отменена."); }
         catch (Exception ex) when (IsDeviceError(ex))
         {
             MessageBox.Show(this, ErrorMessage(ex), "GENERAL WEBCAM", MessageBoxButtons.OK, MessageBoxIcon.Warning);

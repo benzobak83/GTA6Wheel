@@ -25,8 +25,8 @@ internal sealed class DirectInputWheel : IDisposable
         return matches.Length switch
         {
             1 => matches[0],
-            0 => throw new InvalidOperationException("База не найдена автоматически. Выберите руль в «Устройства» или проверьте драйвер."),
-            _ => throw new InvalidOperationException("Найдено несколько рулей. Выберите нужный в «Устройства».")
+            0 => throw new InvalidOperationException(T("No wheelbase was detected. Select a wheel in Devices or check the driver.", "База не найдена автоматически. Выберите руль в «Устройства» или проверьте драйвер.")),
+            _ => throw new InvalidOperationException(T("Multiple wheels detected. Select the wheel in Devices.", "Найдено несколько рулей. Выберите нужный в «Устройства»."))
         };
     }
 
@@ -37,7 +37,7 @@ internal sealed class DirectInputWheel : IDisposable
         {
             0 => null,
             1 => matches[0],
-            _ => throw new InvalidOperationException("Найдено несколько комплектов педалей. Выберите нужный в «Устройства».")
+            _ => throw new InvalidOperationException(T("Multiple pedal sets detected. Select the pedals in Devices.", "Найдено несколько комплектов педалей. Выберите нужный в «Устройства»."))
         };
     }
 
@@ -47,13 +47,13 @@ internal sealed class DirectInputWheel : IDisposable
     internal static void Describe(TextWriter output, DeviceInstance selected, bool? supportsFfb)
     {
         string name = string.IsNullOrWhiteSpace(selected.ProductName) ? selected.InstanceName : selected.ProductName;
-        output.WriteLine(string.IsNullOrWhiteSpace(name) ? "Название базы недоступно." : name);
-        output.WriteLine($"ID базы {selected.InstanceGuid}, ID модели {selected.ProductGuid}");
+        output.WriteLine(string.IsNullOrWhiteSpace(name) ? T("The wheelbase name is unavailable.", "Название базы недоступно.") : name);
+        output.WriteLine((IsRussian ? $"ID базы {selected.InstanceGuid}, ID модели {selected.ProductGuid}" : $"Wheelbase ID {selected.InstanceGuid}, model ID {selected.ProductGuid}"));
         output.WriteLine(supportsFfb switch
         {
-            true => "Драйвер заявляет поддержку FFB.",
-            false => "Драйвер не заявляет поддержку FFB.",
-            null => "Данные о поддержке FFB недоступны."
+            true => T("The driver reports FFB support.", "Драйвер заявляет поддержку FFB."),
+            false => T("The driver reports no FFB support.", "Драйвер не заявляет поддержку FFB."),
+            null => T("FFB support information is unavailable.", "Данные о поддержке FFB недоступны.")
         });
     }
 
@@ -70,7 +70,7 @@ internal sealed class DirectInputWheel : IDisposable
             var (selected, usb) = Kit;
             if (expected != null && (expected.Wheel.ProductGuid != selected.ProductGuid ||
                 expected.Pedals?.ProductGuid != usb?.ProductGuid))
-                throw new InvalidOperationException("Состав устройств изменился. Повторите поиск.");
+                throw new InvalidOperationException(T("Connected devices changed. Scan again.", "Состав устройств изменился. Повторите поиск."));
             settings = store.LoadWheel(Kit);
             bool? supported = null;
             try
@@ -87,17 +87,17 @@ internal sealed class DirectInputWheel : IDisposable
             var axes = OpenAxes(device);
             if (usb is not null)
             {
-                output.WriteLine($"Педали (USB) — {WheelDiscovery.Name(usb)}, ID {usb.InstanceGuid}");
+                output.WriteLine((IsRussian ? $"Педали (USB) — {WheelDiscovery.Name(usb)}, ID {usb.InstanceGuid}" : $"USB pedals — {WheelDiscovery.Name(usb)}, ID {usb.InstanceGuid}"));
                 pedals = input.CreateDevice(usb.InstanceGuid);
                 var pedalAxes = OpenAxes(pedals);
                 if (pedalAxes.Length < 2)
-                    throw new InvalidOperationException("Для газа и тормоза нужны две независимые оси USB-педалей.");
+                    throw new InvalidOperationException(T("The throttle and brake need two independent USB pedal axes.", "Для газа и тормоза нужны две независимые оси USB-педалей."));
                 // Preserve the exact axis layout of existing T300 + T-LCM profiles.
                 if (Kit.T300 && axes.Any(a => a.Name == nameof(JoystickOffset.X)))
                     axes = [axes.Single(a => a.Name == nameof(JoystickOffset.X))];
                 axes = [.. axes, .. pedalAxes.Select(a => a with { UsbPedal = true })];
             }
-            else output.WriteLine("Педали через руль.");
+            else output.WriteLine(T("Pedals connected through the wheel.", "Педали через руль."));
             Configuration = new Configuration(selected.InstanceGuid, selected.ProductGuid, axes,
                 usb?.InstanceGuid, usb?.ProductGuid);
         }
@@ -159,11 +159,11 @@ internal sealed class DirectInputWheel : IDisposable
             if (!remaining.Remove(id)) continue;
             var range = device.GetObjectPropertiesById(id).Range;
             if (range.Maximum <= range.Minimum)
-                throw new InvalidOperationException($"Диапазон оси {(JoystickOffset)offset} недоступен.");
+                throw new InvalidOperationException((IsRussian ? $"Диапазон оси {(JoystickOffset)offset} недоступен." : $"Range for axis {(JoystickOffset)offset} is unavailable."));
             axes.Add(new Axis(((JoystickOffset)offset).ToString(), (int)id, range.Minimum, range.Maximum));
         }
         if (axes.Count == 0)
-            throw new InvalidOperationException("Не удалось определить схему осей DirectInput.");
+            throw new InvalidOperationException(T("Could not determine the DirectInput axis layout.", "Не удалось определить схему осей DirectInput."));
         device.Acquire().CheckError();
         return axes.ToArray();
     }
@@ -181,7 +181,7 @@ internal sealed class DirectInputWheel : IDisposable
         // requires at least 10% travel on *each* side for the steering axis.
         if (x < 0 || Math.Abs((double)profile.Right[x] - profile.Left[x]) < .2 * Configuration.Axes[x].Span ||
             !device.Capabilities.Flags.HasFlag(DeviceFlags.ForceFeedback))
-            throw new InvalidOperationException("Для FFB нужны рулевая ось X и поддержка усилия драйвером.");
+            throw new InvalidOperationException(T("FFB requires an X-axis for steering and driver support for force feedback.", "Для FFB нужны рулевая ось X и поддержка усилия драйвером."));
         return new ForceDevice(device, window,
             ForcePolarity(Configuration.ProductId, profile.Left[x], profile.Right[x], settings.InvertForce));
     }
@@ -196,7 +196,7 @@ internal sealed class DirectInputWheel : IDisposable
                IsInitialPedalState(Configuration.Axes, sample))
         {
             if (Environment.TickCount64 >= deadline)
-                throw new InvalidOperationException("Нет начальных данных T-LCM. Нажмите и отпустите педаль, затем перезапустите программу.");
+                throw new InvalidOperationException(T("T-LCM has not sent any data. Press and release a pedal, then restart the app.", "Нет начальных данных T-LCM. Нажмите и отпустите педаль, затем перезапустите программу."));
             Thread.Sleep(50);
             sample = Read();
         }
@@ -211,9 +211,9 @@ internal sealed class DirectInputWheel : IDisposable
     {
         var (wheel, usb) = Selected(Kit.Fixed);
         if (wheel.ProductGuid != Configuration.ProductId)
-            throw new InvalidOperationException("База сменилась. Перезапустите диагностику.");
+            throw new InvalidOperationException(T("The wheelbase changed. Restart diagnostics.", "База сменилась. Перезапустите диагностику."));
         if (usb?.ProductGuid != Configuration.PedalProductId)
-            throw new InvalidOperationException("Подключение педалей изменилось. Перезапустите программу.");
+            throw new InvalidOperationException(T("The pedal connection changed. Restart the app.", "Подключение педалей изменилось. Перезапустите программу."));
         return PollAxes();
     }
 
@@ -248,7 +248,7 @@ internal sealed class DirectInputWheel : IDisposable
             if (result != uint.MaxValue || Marshal.GetLastWin32Error() != insufficientBuffer) break;
             buffer = new RawDevice[checked(count + 8)];
         }
-        throw new IOException("Не удалось прочитать список устройств Windows.");
+        throw new IOException(T("Could not read the Windows device list.", "Не удалось прочитать список устройств Windows."));
     }
 
     private static (uint Vendor, uint Product)? LookupHid(nint handle)
@@ -282,7 +282,7 @@ internal sealed class DirectInputWheel : IDisposable
         // A replug can retain the same DirectInput GUID. Never resume FFB
         // automatically across a change of wheel or pedal HID handles.
         if (!previous.SetEquals(current))
-            throw new IOException("Изменилось подключение руля или педалей. Перезапустите управление.");
+            throw new IOException(T("The wheel or pedal connection changed. Restart driving controls.", "Изменилось подключение руля или педалей. Перезапустите управление."));
         return previous.Count == 0;
     }
 
@@ -332,7 +332,7 @@ internal sealed class DirectInputWheel : IDisposable
             nameof(JoystickOffset.RotationZ) => state.RotationZ,
             nameof(JoystickOffset.Sliders0) => state.Sliders[0],
             nameof(JoystickOffset.Sliders1) => state.Sliders[1],
-            _ => throw new InvalidOperationException("Неизвестная ось.")
+            _ => throw new InvalidOperationException(T("Unknown axis.", "Неизвестная ось."))
         };
 
     public void Dispose()

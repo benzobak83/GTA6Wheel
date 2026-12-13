@@ -6,7 +6,10 @@ namespace GTA6Wheel;
 // Keep the calibration samples and any extra fields owned by the Python tracker.
 internal static class LookProfile
 {
-    internal record Option(string Label, int Initial, int Min, int Max);
+    internal record Option(string Label, string LabelEn, int Initial, int Min, int Max)
+    {
+        internal string DisplayLabel => T(LabelEn, Label);
+    }
     internal static readonly IReadOnlyDictionary<string, Option> Options = LoadOptions();
 
     private static Dictionary<string, Option> LoadOptions()
@@ -47,7 +50,7 @@ internal static class LookProfile
 
     internal static void Save(string path, IReadOnlyDictionary<string, int> values)
     {
-        var data = Read(path) ?? throw new InvalidDataException("Сначала пройдите калибровку взгляда.");
+        var data = Read(path) ?? throw new InvalidDataException(T("Calibrate gaze tracking first.", "Сначала пройдите калибровку взгляда."));
         foreach (var (key, option) in Options)
             data[key] = Math.Clamp(values[key], option.Min, option.Max);
         var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";

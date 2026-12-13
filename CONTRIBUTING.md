@@ -1,6 +1,6 @@
-# Разработка
+# Contributing to GTA6Wheel
 
-Рабочая среда — Windows x64, .NET SDK 8 x64 и Zig 0.15.2. Укажите путь к Zig через переменную `ZIG_EXE` или добавьте его в PATH. Команды выполняются из корня репозитория.
+Use Windows x64, the .NET 8 x64 SDK, and Zig 0.15.2. Add Zig to PATH or set `ZIG_EXE` to the full path of `zig.exe`. Run these commands from the repository root.
 
 ```powershell
 dotnet build launcher -c Release
@@ -8,28 +8,28 @@ dotnet test tests -c Release
 ./plugin/test.ps1
 ```
 
-`plugin/test.ps1` собирает ASI, запускает имитатор VISE и проверяет обмен с .NET. Руль, игру и Vodka можно оставить отключёнными. Для проверки реального руля и игры используйте [протоколы приёмки](docs/manual.ru.md).
+`plugin/test.ps1` builds the ASI, runs a VISE simulator, and checks communication with .NET. It runs without a wheel, the game, or Vodka. For hardware and in-game checks, see the [acceptance procedures](docs/manual.md).
 
-Для тестов обзора установите Python 3.12 x64 с поддержкой Tk. Следующие команды готовят локальную среду и запускают тесты с имитацией камеры.
+For tracking tests, install Python 3.12 x64 with Tk. These commands create the local environment and run the tests with simulated camera data.
 
 ```powershell
 ./Start-EyeTrack.cmd --install-only
 ./.tracking/Scripts/python.exe -m unittest discover -s tracking
 ```
 
-## Архив для релиза
+## Release archive
 
 ```powershell
 ./scripts/package-release.ps1
 ```
 
-Скрипт собирает плагин и автономное приложение для Windows x64, затем создаёт ZIP и файл SHA-256 в `artifacts\`. Для первого восстановления пакетов и получения уведомлений .NET нужен интернет. Распакуйте архив в чистую папку перед проверкой. Сравнить контрольную сумму можно командой `Get-FileHash <путь-к-архиву>`.
+The script builds the plugin and the self-contained Windows x64 app, then writes a ZIP and SHA-256 checksum to `artifacts\`. The first run needs internet access to restore packages and download .NET notices. Extract the archive into a clean folder before testing. Use `Get-FileHash <path-to-archive>` to verify its checksum.
 
-## Подготовка выпуска на GitHub
+## Preparing a GitHub release
 
-1. Сверьте номер версии в `launcher/GTA6Wheel.Launcher.csproj`, `src/DriveBridge.cs` и `plugin/wheel.c`. Обновите имя архива в README и описание выпуска в CHANGELOG.
-2. Запустите **Actions → Windows build and tests → Run workflow** для нужной ветки. При отправке тега вида `v0.10.0-preview` та же сборка выполняется автоматически.
-3. Скачайте артефакт **GTA6Wheel-win-x64**. Внутри лежат архив приложения и его контрольная сумма. Проверьте запуск через `Start.cmd` после распаковки и наличие раздела **Обзор глазами и головой**.
-4. При создании предварительного выпуска в **Releases** приложите оба файла из артефакта. Укажите совместимые версии игры и Vodka, модель руля и USB ID камеры.
+1. Check the version in `launcher/GTA6Wheel.Launcher.csproj`, `src/DriveBridge.cs`, and `plugin/wheel.c`. Update the archive name in both READMEs and document the release in the changelogs.
+2. Go to **Actions → Windows build and tests → Run workflow** and select the branch. Pushing a tag like `v0.10.0-preview` also triggers the build.
+3. Download the **GTA6Wheel-win-x64** artifact. It contains the app archive and checksum. Extract it and verify that **Start.cmd** opens the launcher and shows the Head tracking section.
+4. Attach both files to the prerelease under **Releases**. Include compatible game and Vodka versions, the wheel model, and the webcam USB ID.
 
-В отчёте об ошибке укажите версии GTA6Wheel, Vodka и игры, модель руля, тип подключения педалей, шаги воспроизведения и относящиеся к сбою строки журнала.
+When reporting a problem, include the GTA6Wheel, Vodka, and game versions, the wheel model, how the pedals are connected, steps to reproduce it, and the relevant log lines.

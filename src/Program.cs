@@ -1,5 +1,6 @@
 using System.Text;
 using System.Diagnostics;
+using System.Globalization;
 using SharpGen.Runtime;
 
 namespace GTA6Wheel;
@@ -8,6 +9,7 @@ internal static class Program
 {
     private static int Main(string[] args)
     {
+        LanguagePreference.Apply(LanguagePreference.Load(), CultureInfo.CurrentUICulture);
         Console.OutputEncoding = Encoding.UTF8;
         if (args is ["--demo"])
         {
@@ -17,7 +19,7 @@ internal static class Program
         bool withForce = args is ["--ffb"] or ["--ffb-road"];
         if (!withForce && args is not ([] or ["--devices"] or ["--diagnose"] or ["--calibrate"] or ["--axes"] or ["--bridge"] or ["--drive"]))
         {
-            Console.Error.WriteLine("Запуск без параметров или с одним из --devices, --diagnose, --axes, --calibrate, --demo, --bridge, --drive, --ffb, --ffb-road.");
+            Console.Error.WriteLine(T("Run without arguments or with one of --devices, --diagnose, --axes, --calibrate, --demo, --bridge, --drive, --ffb, --ffb-road.", "Запуск без параметров или с одним из --devices, --diagnose, --axes, --calibrate, --demo, --bridge, --drive, --ffb, --ffb-road."));
             return 2;
         }
 
@@ -29,7 +31,7 @@ internal static class Program
                 foreach (var d in devices)
                     Console.WriteLine($"{WheelDiscovery.Name(d)} · {d.Type} · {d.InstanceGuid}");
                 var kit = new DeviceStore(DataDirectory()).LoadChoice().Resolve(devices);
-                Console.WriteLine($"Выбрано — {kit.Summary}");
+                Console.WriteLine((IsRussian ? $"Выбрано — {kit.Summary}" : $"Selected — {kit.Summary}"));
                 return 0;
             }
             using var wheel = new DirectInputWheel(Console.Out);
@@ -38,11 +40,11 @@ internal static class Program
             if (args is ["--axes"])
             {
                 Monitor(wheel, values => string.Join("  ", current.Axes.Select((a, i) =>
-                    $"{(a.UsbPedal ? "Педали" : "Руль")}.{a.Name}={values[i],5}")));
+                    $"{(a.UsbPedal ? T("Pedals", "Педали") : T("Wheel", "Руль"))}.{a.Name}={values[i],5}")));
                 return 0;
             }
-            Console.WriteLine("Оси DirectInput — " + string.Join(", ",
-                current.Axes.Select((a, i) => $"{(a.UsbPedal ? "Педали" : "Руль")}.{a.Name}={sample[i]} [{a.Minimum}…{a.Maximum}]")));
+            Console.WriteLine(T("DirectInput axes — ", "Оси DirectInput — ") + string.Join(", ",
+                current.Axes.Select((a, i) => $"{(a.UsbPedal ? T("Pedals", "Педали") : T("Wheel", "Руль"))}.{a.Name}={sample[i]} [{a.Minimum}…{a.Maximum}]")));
             if (args is ["--diagnose"]) return 0;
 
             var store = ProfileStore.ForKit(DataDirectory(), wheel.Kit);
@@ -50,7 +52,7 @@ internal static class Program
             {
                 var validated = store.Load(current);
                 using var bridge = new DriveBridge(validated, drive: args[0] != "--bridge", buttons: () => wheel.Buttons);
-                if (withForce) Console.WriteLine("FFB Road · заносы, неровности, удары и повреждения.");
+                if (withForce) Console.WriteLine(T("FFB Road · slides, bumps, impacts, and damage.", "FFB Road · заносы, неровности, удары и повреждения."));
                 bool interactive = withForce && !Console.IsInputRedirected && !Console.IsOutputRedirected;
                 int limit = interactive ? ChooseLimit(Prompt) : 0;
                 var read = wheel.StartPolling();
@@ -64,42 +66,42 @@ internal static class Program
                 try
                 {
                     calibration = store.Load(current);
-                    Console.WriteLine($"Загружен профиль {store.FilePath}");
+                    Console.WriteLine((IsRussian ? $"Загружен профиль {store.FilePath}" : $"Loaded profile {store.FilePath}"));
                 }
                 catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
                 {
-                    Console.WriteLine("Профиль ещё не создан.");
+                    Console.WriteLine(T("No profile has been created yet.", "Профиль ещё не создан."));
                 }
                 catch (InvalidDataException ex)
                 {
-                    Console.WriteLine($"Профиль отклонён. {ex.Message}");
+                    Console.WriteLine((IsRussian ? $"Профиль отклонён. {ex.Message}" : $"Profile rejected. {ex.Message}"));
                 }
             }
             if (calibration is null)
             {
-                Console.WriteLine("Калибровка. Для отмены введите Q и нажмите Enter.");
+                Console.WriteLine(T("Calibration. Type Q and press Enter to cancel.", "Калибровка. Для отмены введите Q и нажмите Enter."));
                 calibration = Calibrate(current, store, wheel.Read, Prompt);
-                Console.WriteLine($"Профиль сохранён и проверен. Файл — {store.FilePath}");
+                Console.WriteLine((IsRussian ? $"Профиль сохранён и проверен. Файл — {store.FilePath}" : $"Profile saved and verified. File — {store.FilePath}"));
             }
-            Console.WriteLine($"Диапазон руля {calibration.Profile.Degrees}°. Повторная калибровка через --calibrate.");
+            Console.WriteLine((IsRussian ? $"Диапазон руля {calibration.Profile.Degrees}°. Повторная калибровка через --calibrate." : $"Wheel range {calibration.Profile.Degrees}°. Use --calibrate to recalibrate."));
             Monitor(wheel, values => Format(calibration.Map(values)));
             return 0;
         }
         catch (OperationCanceledException)
         {
-            Console.WriteLine("Калибровка отменена. Профиль не изменён.");
+            Console.WriteLine(T("Calibration canceled. The profile was kept.", "Калибровка отменена. Профиль не изменён."));
             return 0;
         }
         catch (SharpGenException ex)
         {
-            Console.Error.WriteLine($"Данные DirectInput недоступны (0x{ex.ResultCode.Code:X8}). Проверьте подключение и доступ к базе.");
+            Console.Error.WriteLine((IsRussian ? $"Данные DirectInput недоступны (0x{ex.ResultCode.Code:X8}). Проверьте подключение и доступ к базе." : $"DirectInput data is unavailable (0x{ex.ResultCode.Code:X8}). Check the wheelbase connection and access."));
         }
         catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException or IOException or UnauthorizedAccessException)
         {
-            Console.Error.WriteLine($"Работа остановлена. {ex.Message}");
+            Console.Error.WriteLine((IsRussian ? $"Работа остановлена. {ex.Message}" : $"Operation stopped. {ex.Message}"));
         }
         if (!Console.IsInputRedirected && !Console.IsOutputRedirected && !Console.IsErrorRedirected)
-            Prompt("Нажмите Enter для выхода.");
+            Prompt(T("Press Enter to exit.", "Нажмите Enter для выхода."));
         return 1;
     }
 
@@ -115,20 +117,20 @@ internal static class Program
     {
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         if (string.IsNullOrEmpty(local))
-            throw new IOException("Недоступен каталог LOCALAPPDATA.");
+            throw new IOException(T("The LOCALAPPDATA folder is unavailable.", "Недоступен каталог LOCALAPPDATA."));
         return Path.Combine(local, "GTA6Wheel");
     }
 
     internal static int ChooseLimit(Func<string, string?> prompt)
     {
         const int maxPercent = ForceFeedback.Ceiling / 100;
-        var value = prompt($"FFB [ВКЛ]   Enter — ВКЛ {DefaultLimit / 100}%   |   0 — ВЫКЛ   |   1–{maxPercent} — сила в %")?.Trim().ToLowerInvariant();
+        var value = prompt((IsRussian ? $"FFB [ВКЛ]   Enter — ВКЛ {DefaultLimit / 100}%   |   0 — ВЫКЛ   |   1–{maxPercent} — сила в %" : $"FFB [ON]   Enter — ON at {DefaultLimit / 100}%   |   0 — OFF   |   1–{maxPercent} — strength in %"))?.Trim().ToLowerInvariant();
         if (value is "" or "вкл" or "on") return DefaultLimit;
         if (value is null or "0" or "выкл" or "off") return 0;
         if (value.EndsWith('%')) value = value[..^1].TrimEnd();
         if (!int.TryParse(value, out int percent) || percent is < 1 or > maxPercent)
         {
-            Console.WriteLine("Неверное значение. FFB выключен.");
+            Console.WriteLine(T("Invalid value. FFB is off.", "Неверное значение. FFB выключен."));
             return 0;
         }
         return percent * 100;
@@ -151,17 +153,17 @@ internal static class Program
             int selected = limit == 0 ? DefaultLimit : limit;
             if (stop is null)
             {
-                Console.WriteLine($"В терминале без Enter   1 — ВКЛ {selected / 100}%   |   0 — ВЫКЛ   |   F9 — экстренная остановка в игре.");
-                Console.WriteLine("Клавиши Road в терминале · каждое нажатие меняет уровень 100 → 75 → 50 → 25 → 0 → 100%.");
+                Console.WriteLine((IsRussian ? $"В терминале без Enter   1 — ВКЛ {selected / 100}%   |   0 — ВЫКЛ   |   F9 — экстренная остановка в игре." : $"In the terminal, no Enter needed   1 — ON at {selected / 100}%   |   0 — OFF   |   F9 — emergency stop in the game."));
+                Console.WriteLine(T("Road keys in the terminal · each press cycles through 100 → 75 → 50 → 25 → 0 → 100%.", "Клавиши Road в терминале · каждое нажатие меняет уровень 100 → 75 → 50 → 25 → 0 → 100%."));
                 Console.WriteLine(new RoadSettings());
             }
-            Console.WriteLine($"Журнал {path}");
+            Console.WriteLine((IsRussian ? $"Журнал {path}" : $"Log {path}"));
             feedback = new ForceFeedback(() => wheel.OpenForce(profile), selected, log,
                 Stopwatch.Frequency, startEnabled: limit > 0, terminal: stop is null, controls: controls);
         }
         catch (Exception ex) when (ex is SharpGenException or IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            feedbackError = $"FFB недоступен. Только ввод при исправных осях. {ex.Message}";
+            feedbackError = (IsRussian ? $"FFB недоступен. Только ввод при исправных осях. {ex.Message}" : $"FFB unavailable. Input remains active if the axes are working. {ex.Message}");
             (report ?? Console.Error.WriteLine)(feedbackError);
         }
         using (log)
@@ -185,19 +187,19 @@ internal static class Program
 
         int[] Capture(string position)
         {
-            Ask($"{position} Удерживая положение, нажмите Enter.");
+            Ask((IsRussian ? $"{position} Удерживая положение, нажмите Enter." : $"{position} Hold this position and press Enter."));
             return read();
         }
 
         int degrees;
-        while (!int.TryParse(Ask("Введите фактический угол из драйвера в градусах (40–2160)."), out degrees)
+        while (!int.TryParse(Ask(T("Enter the actual rotation range from the driver, in degrees (40–2160).", "Введите фактический угол из драйвера в градусах (40–2160).")), out degrees)
                || !Calibration.ValidAngle(degrees))
-            Console.WriteLine("Нужно целое число от 40 до 2160.");
+            Console.WriteLine(T("Enter a whole number from 40 to 2160.", "Нужно целое число от 40 до 2160."));
 
         bool replace = File.Exists(store.FilePath);
         Console.WriteLine(replace
-            ? "Перед заменой профиля потребуется подтверждение."
-            : "Первый профиль сохранится автоматически после пяти успешных замеров.");
+            ? T("You will be asked to confirm before replacing the profile.", "Перед заменой профиля потребуется подтверждение.")
+            : T("The first profile is saved automatically after five successful samples.", "Первый профиль сохранится автоматически после пяти успешных замеров."));
         while (true)
         {
             var samples = CalibrationSteps.Select((step, index) => Capture($"{index + 1}/5 {step}")).ToArray();
@@ -209,12 +211,12 @@ internal static class Program
             }
             catch (InvalidDataException ex)
             {
-                Ask($"Профиль не сохранён. {ex.Message}\nEnter — повторить замеры, Q — выйти.");
+                Ask((IsRussian ? $"Профиль не сохранён. {ex.Message}\nEnter — повторить замеры, Q — выйти." : $"Profile could not be saved. {ex.Message}\nPress Enter to repeat the measurements or Q to exit."));
                 continue;
             }
             if (replace)
             {
-                if (Ask($"Заменить профиль на новый ({degrees}°)? Enter для сохранения, Q для отмены.").Length != 0)
+                if (Ask((IsRussian ? $"Заменить профиль на новый ({degrees}°)? Enter для сохранения, Q для отмены." : $"Replace the existing profile ({degrees}°)? Press Enter to save or Q to cancel.")).Length != 0)
                     throw new OperationCanceledException();
                 calibration.Map(read());
             }
@@ -223,13 +225,13 @@ internal static class Program
         }
     }
 
-    internal static IReadOnlyList<string> CalibrationSteps { get; } =
+    internal static IReadOnlyList<string> CalibrationSteps =>
     [
-        "Выставьте руль по центру и отпустите все педали, включая сцепление.",
-        "Поверните руль до левого упора. Педали отпущены.",
-        "Поверните руль до правого упора. Педали отпущены.",
-        "Верните руль в центр и полностью нажмите только газ.",
-        "Отпустите газ. Оставьте руль в центре и полностью нажмите только тормоз."
+        T("Center the wheel and release all pedals, including the clutch.", "Выставьте руль по центру и отпустите все педали, включая сцепление."),
+        T("Turn the wheel all the way left. Keep the pedals released.", "Поверните руль до левого упора. Педали отпущены."),
+        T("Turn the wheel all the way right. Keep the pedals released.", "Поверните руль до правого упора. Педали отпущены."),
+        T("Center the wheel and fully press only the throttle.", "Верните руль в центр и полностью нажмите только газ."),
+        T("Release the throttle. Keep the wheel centered and fully press only the brake.", "Отпустите газ. Оставьте руль в центре и полностью нажмите только тормоз.")
     ];
 
     internal static Profile CreateProfile(Configuration current, int degrees, IReadOnlyList<int[]> samples) =>
@@ -237,7 +239,7 @@ internal static class Program
 
     private static void Monitor(DirectInputWheel wheel, Func<int[], string> format)
     {
-        Console.WriteLine("Монитор осей. Для выхода нажмите Esc или Q.");
+        Console.WriteLine(T("Axis monitor. Press Esc or Q to exit.", "Монитор осей. Для выхода нажмите Esc или Q."));
         do
         {
             string line = format(wheel.Read());
@@ -253,11 +255,11 @@ internal static class Program
     }
 
     private static string Format(Reading value) =>
-        $"Руль {value.Steering * 100,4:+0;-0;0}%   Газ {value.Gas * 100,3:0}%   Тормоз {value.Brake * 100,3:0}%";
+        (IsRussian ? $"Руль {value.Steering * 100,4:+0;-0;0}%   Газ {value.Gas * 100,3:0}%   Тормоз {value.Brake * 100,3:0}%" : $"Steering {value.Steering * 100,4:+0;-0;0}%   Throttle {value.Gas * 100,3:0}%   Brake {value.Brake * 100,3:0}%");
 
     internal static void Demo(TextWriter output)
     {
-        output.WriteLine("Демонстрация на искусственных замерах. Устройство и файлы профиля не используются.");
+        output.WriteLine(T("Demo using simulated samples. No hardware or profile files are used.", "Демонстрация на искусственных замерах. Устройство и файлы профиля не используются."));
         var configuration = new Configuration(Guid.Parse("00000000-0000-0000-0000-000000000001"),
             Guid.Parse("00000000-0000-0000-0000-000000000002"),
             [new("X", 0, 0, 1000), new("Y", 1, 0, 1000), new("RotationZ", 2, 0, 1000)]);

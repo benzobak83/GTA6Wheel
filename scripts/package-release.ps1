@@ -22,16 +22,19 @@ try {
     $null = New-Item -ItemType Directory -Path $bundle
     Copy-Item -LiteralPath "$publish\GTA6Wheel.Launcher.exe", "$root\LICENSE", "$root\THIRD-PARTY-NOTICES.md" -Destination $bundle
     Copy-Item -LiteralPath "$publish\plugin", "$root\licenses" -Destination $bundle -Recurse
-    Copy-Item -LiteralPath "$root\Start.cmd", "$root\Start-EyeTrack.cmd", "$root\CHANGELOG.md" -Destination $bundle
+    Copy-Item -LiteralPath "$root\Start.cmd", "$root\Start-EyeTrack.cmd",
+        "$root\CHANGELOG.md", "$root\CHANGELOG.ru.md" -Destination $bundle
     $docs = New-Item -ItemType Directory -Path "$bundle\docs"
     Copy-Item -LiteralPath "$root\docs\launcher.png" -Destination $docs.FullName
     $tracking = New-Item -ItemType Directory -Path "$bundle\tracking"
     Copy-Item -LiteralPath "$root\tracking\tracker.py", "$root\tracking\setup_ui.py", "$root\tracking\requirements.txt", "$root\tracking\options.json" -Destination $tracking.FullName
-    $readme = (Get-Content -LiteralPath "$root\README.md" -Raw -Encoding UTF8) -split '<!-- source-build -->', 2
-    if ($readme.Count -ne 2 -or !$readme[0].Contains("$name.zip")) {
-        throw 'Update the release archive name and source-build marker in README.md'
+    foreach ($file in 'README.md', 'README.ru.md') {
+        $readme = (Get-Content -LiteralPath (Join-Path $root $file) -Raw -Encoding UTF8) -split '<!-- source-build -->', 2
+        if ($readme.Count -ne 2 -or !$readme[0].Contains("$name.zip")) {
+            throw "Update the release archive name and source-build marker in $file"
+        }
+        Set-Content -LiteralPath (Join-Path $bundle $file) -Value $readme[0].TrimEnd() -Encoding UTF8
     }
-    Set-Content -LiteralPath "$bundle\README.md" -Value $readme[0].TrimEnd() -Encoding UTF8
 
     # Single-file publishing can omit the referenced console application's
     # runtimeconfig. Read the launcher's own build output before bundling.

@@ -11,6 +11,7 @@
     <Product>GTA6Wheel</Product>
   </PropertyGroup>
   <ItemGroup>
+    <Using Include="GTA6Wheel.UiText" Static="true" />
     <ProjectReference Include="../src/GTA6Wheel.csproj" />
     <None Include="../plugin/install.ps1" Link="plugin/install.ps1" CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />

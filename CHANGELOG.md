@@ -1,35 +1,41 @@
-# История версий
+# Changelog
+
+[Русская версия](CHANGELOG.ru.md)
+
+## Unreleased
+
+- The launcher defaults to the Windows display language, with English as the fallback. The launcher, console, and webcam calibration support English and Russian. Language choice is saved.
 
 ## 0.10.0-preview
 
-- Head Look удерживает угол обзора относительно машины и плавно возвращает камеру вперёд. Доступны доворот глазами, режим **Голова 1:1** и проверка статуса плагина в окне приложения.
-- За рулём крестовина поворачивает камеру, а PS + крестовина управляет телефоном. Пешком эти сочетания меняются местами.
-- Автопоиск рулей DirectInput и отдельных USB-педалей разных марок. В окне **Устройства…** можно выбрать их вручную. В консоли список выводится по команде `--devices`.
-- Для каждого комплекта сохраняется своя калибровка. Существующий профиль T300RS продолжает работать. Диапазон углов расширен до 2160°. Обновите плагин вместе с приложением.
-- В окне **Кнопки и FFB…** можно назначить кнопки и изменить направление усилия отдельно для каждого руля. На T300RS сохранена стандартная раскладка.
-- FFB Road включён по умолчанию с пределом 75% для всех моделей. Для первой проверки направления на новой базе рекомендуется 1%. При недоступном FFB остаётся управление осями.
+- Head Look holds the view relative to the vehicle and returns the camera smoothly to center. It supports gaze offset, a **Head 1:1** preset, and plugin status in the launcher.
+- While driving, the D-pad moves the camera and PS + D-pad controls the phone. On foot, those bindings swap.
+- DirectInput wheels and separate USB pedals can be detected across brands. Select them manually in **Devices…** or list them in the console with `--devices`.
+- Each wheel and pedal setup has a separate calibration profile. Existing T300RS profiles still work. Wheel rotation ranges now go up to 2160°. Update the app and plugin together.
+- **Buttons and FFB…** lets you assign buttons and set the force direction separately for each wheel. The T300RS keeps its standard layout.
+- FFB Road defaults to a 75% limit on all wheels. Test the direction at 1% on a new wheelbase. Axis input remains available if FFB is unavailable.
 
 ## 0.9.2-preview
 
-- В главном окне можно установить трекинг глаз и головы для GENERAL WEBCAM, пройти калибровку по девяти точкам и настроить шесть параметров обзора.
-- Трекер обрабатывает горизонтальные и вертикальные движения независимо. Можно оглядываться по сторонам даже при небольшом наклоне головы.
-- Трекинг управляет обзором только за рулём автомобиля, в том числе при движении с WASD.
-- В архиве теперь есть `Start.cmd` для запуска готовой программы и краткое руководство со снимком окна.
+- The launcher can install head and gaze tracking for GENERAL WEBCAM, guide you through nine-point calibration, and adjust six tracking options.
+- The tracker processes horizontal and vertical movement independently. You can look sideways even if your head is tilted slightly.
+- Tracking controls the view only in the driver's seat, including while driving with WASD.
+- The archive includes `Start.cmd` to launch the app and a quick-start guide with a screenshot.
 
 ## 0.9.1-preview
 
-- Road стал единственным режимом FFB. В окне он включён по умолчанию с пределом силы 75%. Для заезда без усилия снимите галочку **FFB Road**.
+- Road became the only FFB mode. The launcher enables it by default with a 75% limit. Clear **FFB Road** to drive without force feedback.
 
 ## 0.9.0-preview
 
-- В автономном приложении доступны FFB Classic и FFB Road. Предел силы регулируется от 1 до 100% и по умолчанию составляет 75% в окне и консоли.
-- В окне можно отключить и снова включить усилие, а также настроить шесть эффектов Road во время заезда.
-- Плагин поддерживает обзор по взгляду и движению головы с GENERAL WEBCAM. Опциональный модуль запускается через `Start-EyeTrack.cmd`.
+- The self-contained app supports FFB Classic and FFB Road. The limit ranges from 1% to 100% and defaults to 75% in the launcher and console.
+- The launcher lets you toggle force feedback and adjust six Road effects while driving.
+- The plugin supports head and gaze tracking with GENERAL WEBCAM. The optional module starts through `Start-EyeTrack.cmd`.
 
 ## 0.8.0-preview
 
-- Единое окно Windows с проверкой руля, пошаговой калибровкой, запуском и остановкой управления.
-- Установка и удаление ASI из окна приложения.
-- Автономный архив для Windows x64 с SHA-256.
-- Аналоговые газ и тормоз через виртуальный геймпад SDL3 в совместимой сборке Vodka.
-- Classic и Road доступны для испытаний при сборке из исходников. Предварительный архив запускает управление без усилия.
+- One Windows launcher for checking the wheel, calibrating step by step, and starting or stopping driving controls.
+- Install and remove the ASI from the launcher.
+- Self-contained Windows x64 archive with a SHA-256 checksum.
+- Analog throttle and brake through a virtual SDL3 gamepad in the compatible Vodka build.
+- Classic and Road are available for testing from source. The preview archive runs driving controls without force feedback.

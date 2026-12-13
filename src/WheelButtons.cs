@@ -5,12 +5,21 @@ namespace GTA6Wheel;
 internal static class WheelButtons
 {
     internal const uint Magic = 0x31444150; // PAD1
-    internal static readonly string[] Actions = [
-        "Левый лепесток · LB", "Правый лепесток · RB", "Сесть / выйти · Y", "X", "B", "A",
-        "Вид · Share", "Меню · Options", "Полный газ · RT", "Полный тормоз · LT",
-        "Левый стик · L3", "Правый стик · R3", "Обзор / центр · PS",
-        "Вверх", "Вниз", "Влево", "Вправо"
+    private static readonly (string English, string Russian)[] Actions = [
+        ("Left paddle · LB", "Левый лепесток · LB"),
+        ("Right paddle · RB", "Правый лепесток · RB"),
+        ("Enter / exit vehicle · Y", "Сесть / выйти · Y"),
+        ("X", "X"), ("B", "B"), ("A", "A"),
+        ("View · Share", "Вид · Share"),
+        ("Menu · Options", "Меню · Options"),
+        ("Full throttle · RT", "Полный газ · RT"),
+        ("Full brake · LT", "Полный тормоз · LT"),
+        ("Left stick · L3", "Левый стик · L3"),
+        ("Right stick · R3", "Правый стик · R3"),
+        ("Look / recenter · PS", "Обзор / центр · PS"),
+        ("Up", "Вверх"), ("Down", "Вниз"), ("Left", "Влево"), ("Right", "Вправо")
     ];
+    internal static string ActionName(int index) => T(Actions[index].English, Actions[index].Russian);
     private static readonly int[] Standard = Defaults(true);
     internal static int[] Defaults(bool t300)
     {

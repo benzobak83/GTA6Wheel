@@ -38,11 +38,11 @@ internal sealed class ProfileStore(string directory)
         {
             using var file = File.OpenRead(FilePath);
             var profile = JsonSerializer.Deserialize<Profile>(file, Options);
-            return new Calibration(profile ?? throw new InvalidDataException("Профиль пуст."), current);
+            return new Calibration(profile ?? throw new InvalidDataException(T("The profile is empty.", "Профиль пуст.")), current);
         }
         catch (JsonException ex)
         {
-            throw new InvalidDataException("Повреждён JSON профиля.", ex);
+            throw new InvalidDataException(T("The profile JSON is corrupt.", "Повреждён JSON профиля."), ex);
         }
     }
 

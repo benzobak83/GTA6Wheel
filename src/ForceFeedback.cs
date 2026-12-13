@@ -63,7 +63,7 @@ internal sealed class ForceFeedback : IDisposable
     private double angle;
     private readonly bool terminal;
     private readonly FeedbackControls? controls;
-    private string Off => terminal ? "FFB ВЫКЛ · 1 в терминале — включить." : "FFB выключен.";
+    private string Off => terminal ? T("FFB OFF · Press 1 in the terminal to enable.", "FFB ВЫКЛ · 1 в терминале — включить.") : T("FFB is off.", "FFB выключен.");
     internal bool Requested => device != null;
     internal bool Enabled { get; private set; }
     internal string Status { get; private set; }
@@ -97,7 +97,7 @@ internal sealed class ForceFeedback : IDisposable
             device = open();
             if (controls != null) controls.Requested = true;
             if (device is ForceDevice driver) Console.WriteLine(driver.DriverStatus());
-            Status = "FFB ВКЛ · ожидание поездки.";
+            Status = T("FFB ON · Waiting for a drive.", "FFB ВКЛ · ожидание поездки.");
         }
         catch (Exception ex) when (ex is SharpGenException or IOException or InvalidOperationException)
         {
@@ -149,14 +149,14 @@ internal sealed class ForceFeedback : IDisposable
         }
         if (f9)
         {
-            Reset("FFB ВКЛ · ожидание отпускания F9.");
+            Reset(T("FFB ON · Waiting for F9 to be released.", "FFB ВКЛ · ожидание отпускания F9."));
             return;
         }
         long now = timestamp ?? Stopwatch.GetTimestamp();
         if (!data.Valid(now, frequency, session, profile, foreground))
         {
-            Reset(data.Sequence == 0 ? "FFB ВКЛ · ожидание данных игры." :
-                "FFB ВКЛ · ожидание активной поездки в окне игры.");
+            Reset(data.Sequence == 0 ? T("FFB ON · Waiting for game data.", "FFB ВКЛ · ожидание данных игры.") :
+                T("FFB ON · Waiting for a drive with the game in focus.", "FFB ВКЛ · ожидание активной поездки в окне игры."));
             return;
         }
         long dt = now - lastRenewal;
@@ -166,7 +166,7 @@ internal sealed class ForceFeedback : IDisposable
             (wheelTime != 0 && (stamp <= wheelTime || stamp - wheelTime > frequency / 10 ||
                                 !data.Continues(previous))))
         {
-            Reset("FFB ВКЛ · ожидание свежих данных поездки.");
+            Reset(T("FFB ON · Waiting for fresh driving data.", "FFB ВКЛ · ожидание свежих данных поездки."));
             return;
         }
 
@@ -176,7 +176,7 @@ internal sealed class ForceFeedback : IDisposable
         bool starting = !Enabled;
         if (starting)
         {
-            Status = "FFB ВКЛ · проверка связи с игрой.";
+            Status = T("FFB ON · Checking the connection to the game.", "FFB ВКЛ · проверка связи с игрой.");
             // Require a continuous stream longer than one frame's expiry.
             if (validSince == 0) validSince = stamp;
             if (stamp - validSince < frequency * 150 / 1000) return;
@@ -205,8 +205,8 @@ internal sealed class ForceFeedback : IDisposable
             lastRenewal = now;
             angle = wheel.Steering;
             Enabled = true;
-            Status = road.Chassis.Available ? "FFB ВКЛ · Road активен, движение кузова." :
-                "FFB ВКЛ · Road активен, скорость и руль.";
+            Status = road.Chassis.Available ? T("FFB ON · Road effects active with chassis motion.", "FFB ВКЛ · Road активен, движение кузова.") :
+                T("FFB ON · Road effects active with speed and steering.", "FFB ВКЛ · Road активен, скорость и руль.");
             double age = (now - data.Stamp) * 1000.0 / frequency;
             string row = FormattableString.Invariant(
                 $"{DateTime.UtcNow:O},{now},{frequency},{data.Game},{session:X},{data.Trip},{profile:X8},{data.Frame},{kph:F4},{angle:F6},{force.Centering:F3},{force.Damping:F3},{force.Final},{limit},{age:F3},{driverCommand}");
@@ -247,7 +247,7 @@ internal sealed class ForceFeedback : IDisposable
     private void Fail(Exception ex)
     {
         Enabled = false;
-        Status = $"FFB ВЫКЛ · {ex.Message}" + (terminal ? " 1 в терминале — повторить." : "");
+        Status = (IsRussian ? $"FFB ВЫКЛ · {ex.Message}" : $"FFB OFF · {ex.Message}") + (terminal ? T(" Press 1 in the terminal to retry.", " 1 в терминале — повторить.") : "");
         Release();
         Console.Error.WriteLine(Status);
     }
@@ -264,7 +264,7 @@ internal sealed class ForceFeedback : IDisposable
         try { owned?.Dispose(); }
         catch (Exception ex) when (ex is SharpGenException or IOException or InvalidOperationException)
         {
-            Status += $" Ошибка освобождения FFB. {ex.Message}";
+            Status += (IsRussian ? $" Ошибка освобождения FFB. {ex.Message}" : $" Error releasing FFB. {ex.Message}");
             Console.Error.WriteLine(Status);
         }
     }
@@ -272,7 +272,7 @@ internal sealed class ForceFeedback : IDisposable
     public void Dispose()
     {
         if (controls != null) controls.Available = false;
-        Reset("FFB выключен.");
+        Reset(T("FFB is off.", "FFB выключен."));
         Release();
     }
 }

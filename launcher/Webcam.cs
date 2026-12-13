@@ -28,7 +28,7 @@ internal sealed class Webcam : IDisposable
             RedirectStandardError = true, StandardErrorEncoding = Encoding.UTF8,
             RedirectStandardOutput = true
         };
-        using var child = Process.Start(info) ?? throw new IOException("Не удалось запустить установку.");
+        using var child = Process.Start(info) ?? throw new IOException(T("Could not start installation.", "Не удалось запустить установку."));
         child.BeginOutputReadLine();
         var errors = child.StandardError.ReadToEndAsync();
         try { await child.WaitForExitAsync(token); }
@@ -40,15 +40,16 @@ internal sealed class Webcam : IDisposable
         }
         string details = (await errors).Trim();
         if (child.ExitCode != 0 || !Available)
-            throw new IOException("Проверьте Python 3.12 x64 с командой py, доступ к сети и права записи в папку приложения."
+            throw new IOException(T("Check that Python 3.12 x64 is available through py, and that you have internet access and write permission for the app folder.", "Проверьте Python 3.12 x64 с командой py, доступ к сети и права записи в папку приложения.")
                 + (details.Length == 0 ? "" : "\n\n" + details[^Math.Min(details.Length, 650)..]));
     }
 
     private readonly Process process;
     internal readonly LookInput Input = new();
-    private const string Active = "Обзор по положению головы активен";
-    private const string WaitingForTelemetry = "Лицо видно. Ожидаю данные от игры. Зайдите в одиночный сюжет.";
-    private volatile string state = "Подключение GENERAL WEBCAM…";
+    private readonly string active = T("Head tracking is active", "Обзор по положению головы активен");
+    private readonly string waitingForTelemetry = T("Face detected. Waiting for game data. Enter story mode.",
+        "Лицо видно. Ожидаю данные от игры. Зайдите в одиночный сюжет.");
+    private volatile string state = T("Connecting to GENERAL WEBCAM…", "Подключение GENERAL WEBCAM…");
     private long received;
 
     private static Process Start(bool setup)
@@ -62,8 +63,9 @@ internal sealed class Webcam : IDisposable
         info.ArgumentList.Add("-X");
         info.ArgumentList.Add("utf8");
         info.ArgumentList.Add(Script);
+        info.Environment["GTA6WHEEL_LANGUAGE"] = IsRussian ? "ru" : "en";
         if (setup) info.ArgumentList.Add("--setup");
-        return Process.Start(info) ?? throw new IOException("Не удалось запустить трекер.");
+        return Process.Start(info) ?? throw new IOException(T("Could not start the tracker.", "Не удалось запустить трекер."));
     }
 
     internal static async Task Setup()
@@ -72,7 +74,7 @@ internal sealed class Webcam : IDisposable
         var output = await child.StandardOutput.ReadToEndAsync();
         await child.WaitForExitAsync();
         if (child.ExitCode != 0)
-            throw new IOException(output.StartsWith("error ") ? output[6..].Trim() : "Проверьте установку модуля камеры.");
+            throw new IOException(output.StartsWith("error ") ? output[6..].Trim() : T("Check the camera module installation.", "Проверьте установку модуля камеры."));
     }
 
     internal Webcam()
@@ -83,27 +85,27 @@ internal sealed class Webcam : IDisposable
             bool good = Input.Accept(args.Data);
             if (args.Data == null) return;
             Interlocked.Exchange(ref received, Stopwatch.GetTimestamp());
-            state = good ? Active : args.Data == "centering"
-                ? "Смотрите прямо, определяю центр…" : args.Data.StartsWith("error ")
-                ? args.Data[6..] : "Лицо не видно";
+            state = good ? active : args.Data == "centering"
+                ? T("Look straight ahead while the tracker centers…", "Смотрите прямо, определяю центр…") : args.Data.StartsWith("error ")
+                ? args.Data[6..] : T("Face not detected", "Лицо не видно");
         };
         process.BeginOutputReadLine();
     }
 
     internal string Poll()
     {
-        if (process.HasExited) return "Камера отключена. " + state;
+        if (process.HasExited) return T("Camera disconnected. ", "Камера отключена. ") + state;
         if (Input.TakeRecenter())
         {
             try { process.StandardInput.WriteLine("center"); }
-            catch (IOException) { return "Нет связи с камерой"; }
+            catch (IOException) { return T("Camera is unreachable", "Нет связи с камерой"); }
         }
         long stamp = Interlocked.Read(ref received);
-        if (stamp > 0 && Stopwatch.GetElapsedTime(stamp).TotalSeconds > .5) return "Нет кадров";
-        return state == Active ? PluginStatus(DriveTelemetry.Name) : state;
+        if (stamp > 0 && Stopwatch.GetElapsedTime(stamp).TotalSeconds > .5) return T("No frames received", "Нет кадров");
+        return state == active ? PluginStatus(DriveTelemetry.Name) : state;
     }
 
-    private static string PluginStatus(string name)
+    private string PluginStatus(string name)
     {
         const int poseOffset = 128;
         const int poseStatusOffset = poseOffset + sizeof(uint);
@@ -111,9 +113,9 @@ internal sealed class Webcam : IDisposable
         {
             using var map = MemoryMappedFile.OpenExisting(name, MemoryMappedFileRights.Read);
             using var view = map.CreateViewAccessor(0, 0, MemoryMappedFileAccess.Read);
-            if (view.Capacity < DriveTelemetry.Size) return WaitingForTelemetry;
+            if (view.Capacity < DriveTelemetry.Size) return waitingForTelemetry;
             ulong sequence = view.ReadUInt64(0);
-            if (sequence == 0 || (sequence & 1) != 0) return WaitingForTelemetry;
+            if (sequence == 0 || (sequence & 1) != 0) return waitingForTelemetry;
 
             Thread.MemoryBarrier();
             uint protocol = view.ReadUInt32(8);
@@ -122,19 +124,19 @@ internal sealed class Webcam : IDisposable
             int poseStatus = pose == LookInput.Magic ? view.ReadInt32(poseStatusOffset) : 0;
             Thread.MemoryBarrier();
             if (sequence != view.ReadUInt64(0) || protocol != DriveTelemetry.Protocol || version != 1)
-                return WaitingForTelemetry;
+                return waitingForTelemetry;
             if (pose != LookInput.Magic)
-                return "В игре старый плагин. Установите GTA6Wheel.asi из сборки Head Look.";
+                return T("The game is using an older plugin. Install GTA6Wheel.asi from the Head Look release.", "В игре старый плагин. Установите GTA6Wheel.asi из сборки Head Look.");
             return poseStatus switch
             {
-                1 => Active,
-                -1 => "Игра не приняла угол камеры. Проверьте vise.log.",
-                _ => "Лицо видно. Обзор включается за рулём в активном окне игры."
+                1 => active,
+                -1 => T("The game rejected the camera angle. Check vise.log.", "Игра не приняла угол камеры. Проверьте vise.log."),
+                _ => T("Face detected. Tracking activates while driving with the game in focus.", "Лицо видно. Обзор включается за рулём в активном окне игры.")
             };
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            return "Лицо видно. Ожидаю подключения плагина Vodka.";
+            return T("Face detected. Waiting for the Vodka plugin.", "Лицо видно. Ожидаю подключения плагина Vodka.");
         }
     }
 

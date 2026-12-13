@@ -8,7 +8,7 @@ namespace GTA6Wheel;
 
 internal sealed class DriveBridge : IDisposable
 {
-    internal sealed class LateSampleException() : IOException("Пропущен замер старше 100 мс.");
+    internal sealed class LateSampleException() : IOException(T("Skipped a sample older than 100 ms.", "Пропущен замер старше 100 мс."));
     internal const string Name = @"Local\GTA6Wheel.S2.v1";
     internal const int Size = 88;
     private readonly Func<uint>? buttons;
@@ -36,7 +36,7 @@ internal sealed class DriveBridge : IDisposable
         }
         catch (IOException ex)
         {
-            throw new IOException("Уже запущен передатчик. Закройте окно --bridge, --drive или --ffb.", ex);
+            throw new IOException(T("The bridge is already running. Close the --bridge, --drive, or --ffb window.", "Уже запущен передатчик. Закройте окно --bridge, --drive или --ffb."), ex);
         }
         try
         {
@@ -104,15 +104,18 @@ internal sealed class DriveBridge : IDisposable
     public void Run(Func<int[]> read, ForceFeedback? feedback = null)
     {
         Console.WriteLine(drive
-            ? "Пробный заезд. Только одиночный сюжет офлайн. Отпустите обе педали, WASD, левый стик и триггеры. Управление включится при любом положении руля. В окне показан физический руль (влево минус, вправо плюс). Для игры знак поворота изменён."
-            : "Диагностика. Управление автомобилем отключено.");
+            ? T("Test drive for offline story mode only. Release both pedals, WASD, the left stick, and the triggers. Controls activate at any wheel position. The display shows physical steering (left negative, right positive). The sign is reversed for the game.", "Пробный заезд. Только одиночный сюжет офлайн. Отпустите обе педали, WASD, левый стик и триггеры. Управление включится при любом положении руля. В окне показан физический руль (влево минус, вправо плюс). Для игры знак поворота изменён.")
+            : T("Diagnostics. Vehicle controls are disabled.", "Диагностика. Управление автомобилем отключено."));
         if (buttons != null)
         {
-            Console.WriteLine("GTA6Wheel 0.10.0 · Газ → R2, тормоз → L2. Share → F7. За рулём крестовина — камера, PS + крестовина — телефон.");
-            Console.WriteLine("Пешком · газ — вперёд, тормоз — назад, руль — направление. После выхода из машины отпустите педали.");
+            Console.WriteLine(T("GTA6Wheel 0.10.0 · Throttle → R2, brake → L2. Share → F7. While driving, D-pad controls the camera and PS + D-pad controls the phone.", "GTA6Wheel 0.10.0 · Газ → R2, тормоз → L2. Share → F7. За рулём крестовина — камера, PS + крестовина — телефон."));
+            Console.WriteLine(T("On foot · Throttle moves forward, brake moves backward, and the wheel sets direction. Release the pedals after exiting the vehicle.", "Пешком · газ — вперёд, тормоз — назад, руль — направление. После выхода из машины отпустите педали."));
         }
         uint profile = view.ReadUInt32(60);
-        Console.WriteLine($"Профиль v1 {profile:X8}, {calibration.Profile.Degrees}°. {feedback?.Status ?? "Передача осей без FFB."} Выход — Ctrl+C.");
+        string mode = feedback?.Status ?? T("Sending axis data without FFB.", "Передача осей без FFB.");
+        Console.WriteLine(IsRussian
+            ? $"Профиль v1 {profile:X8}, {calibration.Profile.Degrees}°. {mode} Выход — Ctrl+C."
+            : $"Profile v1 {profile:X8}, {calibration.Profile.Degrees}°. {mode} Press Ctrl+C to exit.");
         using var stop = new ManualResetEventSlim();
         void Cancel(object? sender, ConsoleCancelEventArgs e) { e.Cancel = true; stop.Set(); }
         Console.CancelKeyPress += Cancel;
@@ -149,7 +152,7 @@ internal sealed class DriveBridge : IDisposable
                 catch (LateSampleException)
                 {
                     // The mapping is invalid until a new session publishes a fresh sample.
-                    feedback?.Reset("FFB ВКЛ · ожидание свежего замера.");
+                    feedback?.Reset(T("FFB ON · Waiting for a fresh sample.", "FFB ВКЛ · ожидание свежего замера."));
                     dropped++;
                 }
                 catch (SharpGenException ex) when (feedback != null)
@@ -158,7 +161,7 @@ internal sealed class DriveBridge : IDisposable
                     // Release it and retry once in ordinary input mode.
                     feedback.Dispose();
                     feedback = null;
-                    feedbackError = $"FFB отключён. Повтор обычного чтения. {ex.Message}";
+                    feedbackError = (IsRussian ? $"FFB отключён. Повтор обычного чтения. {ex.Message}" : $"FFB disabled. Retrying input polling. {ex.Message}");
                     report(feedbackError);
                 }
                 long now = Stopwatch.GetTimestamp();
@@ -167,13 +170,14 @@ internal sealed class DriveBridge : IDisposable
                 double elapsed = (now - start) / (double)Stopwatch.Frequency;
                 if (elapsed >= 1)
                 {
-                    string axes = value is not Reading v ? "Ожидание свежего замера" : terminal
-                        ? $"Руль {v.Steering:F3}  Газ {v.Gas:F3}  Тормоз {v.Brake:F3}"
-                        : $"Руль {v.Steering * 100:+0;-0;0}%   Газ {v.Gas:P0}   Тормоз {v.Brake:P0}";
+                    string axes = value is not Reading v ? T("Waiting for a fresh sample", "Ожидание свежего замера") : terminal
+                        ? (IsRussian ? $"Руль {v.Steering:F3}  Газ {v.Gas:F3}  Тормоз {v.Brake:F3}" : $"Steering {v.Steering:F3}  Throttle {v.Gas:F3}  Brake {v.Brake:F3}")
+                        : (IsRussian ? $"Руль {v.Steering * 100:+0;-0;0}%   Газ {v.Gas:P0}   Тормоз {v.Brake:P0}" : $"Steering {v.Steering * 100:+0;-0;0}%   Throttle {v.Gas:P0}   Brake {v.Brake:P0}");
                     if (terminal)
-                        report($"{samples / elapsed:F1} Гц, макс. интервал {1000.0 * worst / Stopwatch.Frequency:F1} мс, пропусков {dropped}. {axes} {feedback?.Status}");
+                        report((IsRussian ? $"{samples / elapsed:F1} Гц, макс. интервал {1000.0 * worst / Stopwatch.Frequency:F1} мс, пропусков {dropped}. {axes} {feedback?.Status}" : $"{samples / elapsed:F1} Hz, max interval {1000.0 * worst / Stopwatch.Frequency:F1} ms, dropped {dropped}. {axes} {feedback?.Status}"));
                     else
-                        report($"{axes}   ·   {samples / elapsed:F0} Гц\n{feedback?.Status ?? feedbackError ?? "Управление без усилия."}");
+                        report($"{axes}   ·   {samples / elapsed:F0} {T("Hz", "Гц")}\n" +
+                            (feedback?.Status ?? feedbackError ?? T("Driving without force feedback.", "Управление без усилия.")));
                     start = now;
                     worst = samples = dropped = 0;
                     if (terminal && (Console.IsInputRedirected || Console.IsOutputRedirected)) break;
@@ -183,7 +187,7 @@ internal sealed class DriveBridge : IDisposable
         }
         finally
         {
-            feedback?.Reset("FFB выключен.");
+            feedback?.Reset(T("FFB is off.", "FFB выключен."));
             thread.Priority = originalPriority;
         }
     }

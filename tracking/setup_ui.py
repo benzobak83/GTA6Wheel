@@ -7,7 +7,7 @@ from tkinter import messagebox, ttk
 from PIL import Image, ImageTk
 import numpy as np
 
-from tracker import PROFILE, TARGETS, OPTIONS, Camera, Controller, profile
+from tracker import PROFILE, TARGETS, OPTIONS, Camera, Controller, profile, tr
 
 
 class Setup:
@@ -25,7 +25,7 @@ class Setup:
         root.resizable(False, False)
         panel = ttk.Frame(root, padding=18)
         panel.pack()
-        ttk.Label(panel, text="Обзор за рулём", font=("Segoe UI", 16, "bold")).grid(
+        ttk.Label(panel, text=tr("Head and gaze tracking", "Обзор за рулём"), font=("Segoe UI", 16, "bold")).grid(
             row=0, column=0, sticky="w")
         self.preview = ttk.Label(panel)
         self.preview.grid(row=1, column=0, padx=(0, 20))
@@ -41,13 +41,18 @@ class Setup:
         self.status.grid(row=2, column=0, sticky="w", pady=6)
         self.quality = ttk.Label(panel)
         self.quality.grid(row=3, column=0, columnspan=2, sticky="w")
-        self.center = ttk.Button(panel, text="Задать центр", command=lambda: self.control.reset())
+        self.center = ttk.Button(panel, text=tr("Recenter", "Задать центр"), command=lambda: self.control.reset())
         self.center.grid(row=2, column=1, sticky="e")
-        ttk.Label(panel, text="Сядьте как за рулём. Во время калибровки следите глазами за точкой, держите голову прямо."
-                  "\nДля выхода из калибровки нажмите Esc. Кадры остаются в памяти компьютера.").grid(
+        instructions = tr(
+            "Sit as you would while driving. Follow the dot with your eyes and keep your head straight.\n"
+            "Press Esc to exit calibration. Frames stay in your computer's memory.",
+            "Сядьте как за рулём. Во время калибровки следите глазами за точкой, держите голову прямо.\n"
+            "Для выхода из калибровки нажмите Esc. Кадры остаются в памяти компьютера.")
+        ttk.Label(panel, text=instructions, wraplength=660).grid(
             row=4, column=0, columnspan=2, sticky="w", pady=12)
-        ttk.Button(panel, text="Калибровка по 9 точкам", command=self.begin).grid(row=5, column=0, sticky="w")
-        self.save = ttk.Button(panel, text="Сохранить и закрыть", command=self.finish)
+        ttk.Button(panel, text=tr("Nine-point calibration", "Калибровка по 9 точкам"),
+                   command=self.begin).grid(row=5, column=0, sticky="w")
+        self.save = ttk.Button(panel, text=tr("Save and close", "Сохранить и закрыть"), command=self.finish)
         self.save.grid(row=5, column=1, sticky="e")
         self.refresh()
         self.tick()
@@ -55,13 +60,15 @@ class Setup:
     def refresh(self):
         self.save.configure(state="normal" if self.control is not None else "disabled")
         self.center.configure(state="normal" if self.control is not None else "disabled")
-        text = "Нужна калибровка"
+        text = tr("Calibration required", "Нужна калибровка")
         if self.control is not None:
             x, y = self.control.usable
-            text = "Глаза по горизонтали и вертикали" if x and y else (
-                "Глаза только по горизонтали" if x else "Глаза только по вертикали" if y else "Только голова")
+            text = tr("Horizontal and vertical gaze", "Глаза по горизонтали и вертикали") if x and y else (
+                tr("Horizontal gaze only", "Глаза только по горизонтали") if x else
+                tr("Vertical gaze only", "Глаза только по вертикали") if y else tr("Head only", "Только голова"))
             if not (x and y):
-                text += "   ·   Слабый сигнал глаз. Улучшите освещение и повторите калибровку."
+                text += tr("   ·   Weak gaze signal. Improve the lighting and repeat calibration.",
+                           "   ·   Слабый сигнал глаз. Улучшите освещение и повторите калибровку.")
         self.quality.config(text=text)
 
     def begin(self):
@@ -91,8 +98,8 @@ class Setup:
         color = "#62e9ac" if data is not None else "#ffae85"
         self.canvas.create_oval(x-19, y-19, x+19, y+19, outline=color, width=3)
         self.canvas.create_oval(x-5, y-5, x+5, y+5, fill="white", outline="")
-        label = f"{i+1} / 9" if data is not None else "Глаза не видны"
-        self.canvas.create_text(w/2, h*.96, text=label + "    ·    Esc для отмены", fill="white",
+        label = f"{i+1} / 9" if data is not None else tr("Eyes not detected", "Глаза не видны")
+        self.canvas.create_text(w/2, h*.96, text=label + tr("    ·    Esc to cancel", "    ·    Esc для отмены"), fill="white",
                                 font=("Segoe UI", 13))
         if now - self.changed > .7 and data is not None:
             self.samples.append(data)
@@ -120,15 +127,17 @@ class Setup:
             image = Image.fromarray(rgb[:, ::-1]).resize((448, 336))
             self.image = ImageTk.PhotoImage(image)
             self.preview.configure(image=self.image)
-            label = "Лицо не видно" if data is None else (
-                "Глаза видны" if np.isfinite(data).all() else "Вижу голову")
+            label = tr("Face not detected", "Лицо не видно") if data is None else (
+                tr("Eyes detected", "Глаза видны") if np.isfinite(data).all() else tr("Head detected", "Вижу голову"))
             if self.control is not None:
                 pose = self.control.update(data, now)
                 if pose is not None:
                     yaw, pitch = pose
-                    label = f"Голова {data[2]-self.control.center[2]:+.1f}°   ·   Обзор {yaw/100:+.1f}°   ·   Наклон {pitch/100:+.1f}°"
+                    head = data[2] - self.control.center[2]
+                    label = tr(f"Head {head:+.1f}°   ·   Yaw {yaw/100:+.1f}°   ·   Pitch {pitch/100:+.1f}°",
+                               f"Голова {head:+.1f}°   ·   Обзор {yaw/100:+.1f}°   ·   Наклон {pitch/100:+.1f}°")
                 elif data is not None:
-                    label = "Смотрите прямо, определяю центр…"
+                    label = tr("Look straight ahead while the tracker centers…", "Смотрите прямо, определяю центр…")
             self.status.config(text=label)
         self.root.after(10, self.tick)
 

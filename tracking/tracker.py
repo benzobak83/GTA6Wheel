@@ -14,10 +14,32 @@ import mediapipe as mp
 import numpy as np
 
 PROFILE = Path(os.environ["LOCALAPPDATA"]) / "GTA6Wheel" / "look-pose-v1.json"
+
+
+def use_russian():
+    choice = os.environ.get("GTA6WHEEL_LANGUAGE")
+    if choice not in ("ru", "en"):
+        try:
+            choice = PROFILE.with_name("ui-language.txt").read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeError):
+            choice = None
+    if choice in ("ru", "en"):
+        return choice == "ru"
+    # Windows LANGID stores the primary language in its low 10 bits (Russian is 0x19).
+    return sys.platform == "win32" and (ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3ff) == 0x19
+
+
+RUSSIAN = use_russian()
+
+
+def tr(english, russian):
+    return russian if RUSSIAN else english
+
+
 TARGETS = np.array([(x, y) for y in (-1, 0, 1) for x in (-1, 0, 1)])
 # All physical angles and UI limits use degrees.
 OPTIONS = {
-    key: (spec["initial"], spec["min"], spec["max"], spec["label"])
+    key: (spec["initial"], spec["min"], spec["max"], tr(spec["labelEn"], spec["label"]))
     for key, spec in json.loads(Path(__file__).with_name("options.json").read_text(encoding="utf-8")).items()
 }
 
@@ -35,7 +57,7 @@ def profile():
     }
     points = np.array(data["points"], dtype=float)
     if points.shape != (9, 4) or not np.isfinite(points).all():
-        raise ValueError("Повторите калибровку.")
+        raise ValueError(tr("Repeat calibration.", "Повторите калибровку."))
     return settings, points
 
 
@@ -132,10 +154,11 @@ class Camera:
         devices = [d for d in enumerate_cameras(cv2.CAP_DSHOW)
                    if d.name.strip().upper() == "GENERAL WEBCAM" and (d.vid, d.pid) == (0x1b3f, 0x2247)]
         if len(devices) != 1:
-            raise RuntimeError("Подключите одну GENERAL WEBCAM (1B3F:2247).")
+            raise RuntimeError(tr("Connect one GENERAL WEBCAM (1B3F:2247).", "Подключите одну GENERAL WEBCAM (1B3F:2247)."))
         self.cap = cv2.VideoCapture(devices[0].index, cv2.CAP_DSHOW)
         if not self.cap.isOpened():
-            raise RuntimeError("Камера занята или недоступна. Проверьте доступ в Windows.")
+            raise RuntimeError(tr("The camera is busy or unavailable. Check camera access in Windows.",
+                                  "Камера занята или недоступна. Проверьте доступ в Windows."))
         self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
         self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
         self.mesh = mp.solutions.face_mesh.FaceMesh(max_num_faces=1, refine_landmarks=True,
@@ -146,7 +169,7 @@ class Camera:
         stamp = ctypes.c_longlong()
         ctypes.windll.kernel32.QueryPerformanceCounter(ctypes.byref(stamp))
         if not ok:
-            raise RuntimeError("Не удалось получить кадр GENERAL WEBCAM.")
+            raise RuntimeError(tr("Could not read a frame from GENERAL WEBCAM.", "Не удалось получить кадр GENERAL WEBCAM."))
         rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
         faces = self.mesh.process(rgb).multi_face_landmarks
         data = features(faces[0], image.shape[1], image.shape[0]) if faces else None
@@ -197,7 +220,7 @@ def main():
         return
     settings, points = profile()
     if points is None:
-        raise RuntimeError("Сначала выполните настройку взгляда.")
+        raise RuntimeError(tr("Calibrate gaze tracking first.", "Сначала выполните настройку взгляда."))
     camera = Camera()
     try:
         stream(camera, Controller(settings, points))

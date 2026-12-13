@@ -7,13 +7,14 @@ internal sealed class CalibrationForm(DirectInputWheel wheel, ProfileStore store
     private readonly Label stage = new() { AutoSize = true, ForeColor = Color.FromArgb(22, 107, 89) };
     private readonly Button next = new() { AutoSize = true };
     private readonly List<int[]> samples = [];
+    private readonly IReadOnlyList<string> steps = Program.CalibrationSteps;
     private readonly bool replace = File.Exists(store.FilePath);
     private int step = -1;
 
     protected override void OnLoad(EventArgs e)
     {
         base.OnLoad(e);
-        Text = "Калибровка руля";
+        Text = T("Wheel calibration", "Калибровка руля");
         Font = new Font("Segoe UI", 10);
         AutoScaleMode = AutoScaleMode.Font;
         StartPosition = FormStartPosition.CenterParent;
@@ -26,7 +27,7 @@ internal sealed class CalibrationForm(DirectInputWheel wheel, ProfileStore store
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        var cancel = new Button { Text = "Отмена", AutoSize = true, DialogResult = DialogResult.Cancel };
+        var cancel = new Button { Text = T("Cancel", "Отмена"), AutoSize = true, DialogResult = DialogResult.Cancel };
         var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.RightToLeft };
         actions.Controls.AddRange([next, cancel]);
         layout.Controls.Add(stage, 0, 0);
@@ -35,7 +36,7 @@ internal sealed class CalibrationForm(DirectInputWheel wheel, ProfileStore store
         layout.Controls.Add(actions, 0, 3);
         Controls.Add(layout);
 
-        degrees.AccessibleName = "Угол поворота руля в градусах";
+        degrees.AccessibleName = T("Wheel rotation in degrees", "Угол поворота руля в градусах");
         try { degrees.Value = store.Load(wheel.Configuration).Profile.Degrees; }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
         {
@@ -49,28 +50,28 @@ internal sealed class CalibrationForm(DirectInputWheel wheel, ProfileStore store
 
     private void ShowStep()
     {
-        int count = Program.CalibrationSteps.Count;
+        int count = steps.Count;
         degrees.Visible = step == -1;
         stage.Text = step switch
         {
-            -1 => "Угол поворота",
-            _ when step == count => "Проверка завершена",
-            _ => $"Замер {step + 1} из {count}"
+            -1 => T("Rotation range", "Угол поворота"),
+            _ when step == count => T("Check complete", "Проверка завершена"),
+            _ => (IsRussian ? $"Замер {step + 1} из {count}" : $"Sample {step + 1} of {count}")
         };
         instruction.Text = step switch
         {
-            -1 => "Укажите полный угол поворота в градусах из панели драйвера руля.",
-            _ when step == count => replace ? "Заменить существующий профиль?" : "Сохранить профиль руля и педалей?",
-            _ => Program.CalibrationSteps[step]
+            -1 => T("Enter the full rotation range in degrees from the wheel driver settings.", "Укажите полный угол поворота в градусах из панели драйвера руля."),
+            _ when step == count => replace ? T("Replace the existing profile?", "Заменить существующий профиль?") : T("Save the wheel and pedal profile?", "Сохранить профиль руля и педалей?"),
+            _ => steps[step]
         };
-        next.Text = step == count ? "Сохранить" : step == -1 ? "Далее" : "Записать замер";
+        next.Text = step == count ? T("Save", "Сохранить") : step == -1 ? T("Next", "Далее") : T("Capture sample", "Записать замер");
     }
 
     private void Advance()
     {
         try
         {
-            if (step == Program.CalibrationSteps.Count)
+            if (step == steps.Count)
             {
                 var profile = Program.CreateProfile(wheel.Configuration, (int)degrees.Value, samples);
                 if (replace) _ = new Calibration(profile, wheel.Configuration).Map(wheel.Read());
@@ -81,7 +82,7 @@ internal sealed class CalibrationForm(DirectInputWheel wheel, ProfileStore store
             if (step >= 0)
             {
                 samples.Add(wheel.Read());
-                if (samples.Count == Program.CalibrationSteps.Count)
+                if (samples.Count == steps.Count)
                     _ = new Calibration(Program.CreateProfile(wheel.Configuration, (int)degrees.Value, samples),
                         wheel.Configuration);
             }
@@ -90,7 +91,7 @@ internal sealed class CalibrationForm(DirectInputWheel wheel, ProfileStore store
         }
         catch (InvalidDataException ex)
         {
-            MessageBox.Show(this, ex.Message + "\nПовторите замеры.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, ex.Message + T("\nRepeat the measurements.", "\nПовторите замеры."), Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             samples.Clear();
             step = 0;
             ShowStep();

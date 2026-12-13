@@ -24,7 +24,7 @@ internal sealed class RoadSettings
     }
 
     public override string ToString() =>
-        $"M возврат {Main}% · D сопротивление {Damping}% · B слабые силы {Boost}% · S занос {Slide}% · V вибрации {Vibration}% · I удары {Impact}%";
+        (IsRussian ? $"M возврат {Main}% · D сопротивление {Damping}% · B слабые силы {Boost}% · S занос {Slide}% · V вибрации {Vibration}% · I удары {Impact}%" : $"M self-aligning {Main}% · D damping {Damping}% · B low-force boost {Boost}% · S slide {Slide}% · V vibration {Vibration}% · I impacts {Impact}%");
 }
 
 // Observe game frames once, then evaluate the short responses on the wheel clock.

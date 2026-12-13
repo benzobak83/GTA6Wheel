@@ -6,9 +6,11 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Using Include="GTA6Wheel.UiText" Static="true" />
     <Compile Include="../ForceDevice.cs" />
     <PackageReference Include="Vortice.DirectInput" Version="3.8.3" />
     <InternalsVisibleTo Include="GTA6Wheel" />
     <InternalsVisibleTo Include="GTA6Wheel.Tests" />
+    <InternalsVisibleTo Include="GTA6Wheel.Launcher" />
   </ItemGroup>
 </Project>
