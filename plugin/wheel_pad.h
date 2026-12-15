@@ -133,7 +133,7 @@ static uint32_t driver_pov(uint32_t bits)
     return (bits & ~((15u << 11) | (15u << 17))) | (dpad << 17) | (camera << 11);
 }
 
-static bool pad_update(const Packet *p, bool allowed, bool driving)
+static bool pad_update(const Packet *p, bool allowed, bool driving, uint32_t suppress)
 {
     WheelPad *w = &wheel_pad;
     if (w->failed) {
@@ -159,7 +159,7 @@ static bool pad_update(const Packet *p, bool allowed, bool driving)
             }
             w->ready = !p->held;
         } else {
-            bits = p->held | (w->presses ^ p->presses);
+            bits = (p->held | (w->presses ^ p->presses)) & ~suppress;
             if (driving) bits = driver_pov(bits);
         }
         w->session = p->session;

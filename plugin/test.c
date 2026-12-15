@@ -280,7 +280,6 @@ static void telemetry_test(void)
         .blocked=gate(&o),
         .sample={.magic=DRIVING_MAGIC, .version=1, .session=77, .frequency=frequency,
                  .degrees=900, .fingerprint=123, .steering=1}};
-    advance(&d, &f);
     publish(&d, f.measured, 1);
     CHECK(!telemetry->active && !motion_reads && !telemetry->motion.magic);
     f.sample.steering = -.069f;
@@ -318,11 +317,10 @@ static void telemetry_test(void)
     reset(&d, "pause", record);
     f.sample.gas = .8f;
     int before = commands;
-    CHECK(!strcmp(advance(&d, &f), "waiting-for-fresh-sample"));
-    CHECK(!strcmp(advance(&d, &f), "release-pedals"));
+    CHECK(!strcmp(advance(&d, &f), "active"));
     publish(&d, f.measured, 5);
     old = *telemetry;
-    CHECK(old.active && old.mps == 5 && !d.active && commands == before);
+    CHECK(old.active && old.mps == 5 && d.active && commands == before + 2 && throttle > .79f);
     f.frame--;
     advance(&d, &f);
     publish(&d, f.measured, 6);
@@ -330,7 +328,7 @@ static void telemetry_test(void)
     f.sample.gas = 0;
     CHECK(!strcmp(advance(&d, &f), "active"));
     publish(&d, f.measured, 7);
-    CHECK(telemetry->active && telemetry->trip == old.trip && commands == before + 2);
+    CHECK(telemetry->active && telemetry->trip == old.trip && commands == before + 4);
     expect_revoked = true;
     reset(&d, "test", record);
     CHECK(!telemetry->active);
@@ -349,12 +347,11 @@ static void drive_test(void)
     Frame f = {.now=1000, .frequency=1000, .vehicle=o.s.vehicle, .player=o.s.ped, .model=o.s.model,
         .sample={.magic=DRIVING_MAGIC,.version=1,.session=5,.frequency=1000,.degrees=900,.gas=.2f}};
     advance(&d, &f);
-    advance(&d, &f);
-    CHECK(!d.active && !commands);
+    CHECK(d.active && commands == 2 && throttle > .18f);
     f.sample.gas = 0;
     f.sample.steering = .02f;
     advance(&d, &f);
-    CHECK(d.active && commands == 2 && !steer && !throttle);
+    CHECK(d.active && commands == 4 && !steer && !throttle);
 
     float prior = -1;
     for (int i = -100; i <= 100; i++) {
@@ -387,8 +384,7 @@ static void drive_test(void)
     CHECK(summary.left == -1 && summary.right == 1 && summary.gas > .49f && summary.brake == 1);
     f.vehicle.b--;
     advance(&d, &f);
-    advance(&d, &f);
-    CHECK(!d.active);
+    CHECK(d.active && throttle > .49f);
     f.sample.gas = 0;
     advance(&d, &f);
     CHECK(d.active);
@@ -397,7 +393,7 @@ static void drive_test(void)
     Observation changed = o; changed.field = (value); \
     f.blocked = gate(&changed); CHECK(f.blocked); \
     int n = commands; advance(&d, &f); CHECK(!d.active && n == commands); \
-    f.blocked = NULL; advance(&d, &f); CHECK(!d.active); \
+    f.blocked = NULL; advance(&d, &f); CHECK(d.active); \
     advance(&d, &f); CHECK(d.active); \
 } while (0)
     BLOCK(s.focus,0); BLOCK(s.overlay,1); BLOCK(s.pause,1); BLOCK(s.pause,-1);
@@ -420,38 +416,53 @@ static void drive_test(void)
     INVALID(degrees,39); INVALID(degrees,2161);
     INVALID(steering,NAN); INVALID(steering,1.1f); INVALID(brake,-.1f); INVALID(gas,INFINITY);
 #undef INVALID
+    f.sample.gas = 1;
+    f.sample.steering = -.51f;
+    int64_t trip = d.trip.started;
     f.now += 101;
     advance(&d, &f);
-    CHECK(!d.active);
-    advance(&d, &f); advance(&d, &f);
-    CHECK(d.active);
+    CHECK(d.active && d.trip.started == trip && throttle == 1 && steer < -.49f);
     f.sample.session++;
     advance(&d, &f);
-    CHECK(!d.active);
-    advance(&d, &f); advance(&d, &f);
-    CHECK(d.active);
+    CHECK(d.active && d.trip.session == f.sample.session && throttle == 1);
     for (int i=0; i<10; i++) { f.frame--; advance(&d, &f); }
     CHECK(!d.active);
-    CHECK(!strcmp(advance(&d, &f), "stale-game"));
-    advance(&d, &f); advance(&d, &f);
-    CHECK(d.active);
-    // First frame at t=0, repeated at 70 ms. A new frame at 140 ms is already late.
+    CHECK(!strcmp(advance(&d, &f), "active") && throttle == 1);
     int before = commands;
     f.now += 55; f.frame--;
     advance(&d, &f);
     CHECK(d.active && commands == before);
-    f.sample.gas = 1;
     f.now += 55;
-    CHECK(!strcmp(advance(&d, &f), "stale-game"));
-    advance(&d, &f); advance(&d, &f);
-    CHECK(!d.active && commands == before);
-    f.sample.gas = 0;
-    advance(&d, &f);
-    CHECK(d.active);
+    CHECK(!strcmp(advance(&d, &f), "active"));
+    CHECK(!strcmp(d.timing, "frame-resumed") && commands == before + 2);
+    Packet busy = f.sample;
+    busy.sequence++;
+    busy.gas = 0;
+    Packet cached = snapshot(&busy, sizeof busy, &f.sample);
+    CHECK(cached.gas == 1 && cached.stamp == f.sample.stamp);
+    CHECK(validate(&cached, f.now + 101, f.frequency));
+    Frame collision = f;
+    collision.frame++;
+    collision.sample = cached;
+    CHECK(!strcmp(step(&d, &collision, direct, ended), "active") && throttle == 1);
+    collision.frame++;
+    collision.now += 101;
+    collision.measured = collision.now;
+    CHECK(!strcmp(step(&d, &collision, direct, ended), "stale-wheel") && !d.active);
+    f.now = collision.now;
+    f.frame = collision.frame;
+    CHECK(!strcmp(advance(&d, &f), "active") && throttle == 1);
+    busy.session++;
+    CHECK(!snapshot(&busy, sizeof busy, &f.sample).sequence);
+    busy = f.sample;
+    busy.sequence = 0;
+    CHECK(!snapshot(&busy, sizeof busy, &f.sample).sequence);
     f.sample.sequence = 0;
     step(&d, &f, direct, ended);
     CHECK(!d.active);
-    advance(&d, &f); advance(&d, &f);
+    f.sample.gas = 0;
+    f.sample.steering = 0;
+    advance(&d, &f);
     CHECK(d.active);
     failed_axis = THROTTLE;
     f.sample.steering = -1;
@@ -492,7 +503,7 @@ static void vehicle_class_test(void)
 }
 
 static int16_t axes[6];
-static int held, pad_count, queried;
+static int held, pad_count;
 static bool missing;
 static uint32_t ids[] = {7, 0};
 static void lock_pads(void) { CHECK(!held); held++; }
@@ -504,9 +515,8 @@ static bool connected_pad(void *pad) { CHECK(held && pad == axes); return true; 
 static int16_t read_axis(void *pad, int i) { CHECK(held && pad == axes && i >= 0 && i < 6); return axes[i]; }
 static const char *simulated_pads(void)
 {
-    queried++;
     Pads api = {lock_pads, unlock_pads, release_pads, list_pads, lookup_pad, read_axis, connected_pad};
-    const char *result = check_pads(&api);
+    const char *result = check_pads(&api, true);
     CHECK(!held);
     return result;
 }
@@ -552,6 +562,123 @@ static void share_test(void)
     p.session++;
     p.presses ^= SHARE_BIT;
     CHECK(!share_pressed(&key, &p, true));
+}
+
+static void fov_test(void)
+{
+    Packet p = {.session=1, .frequency=1000, .stamp=1000, .fov_magic=FOV_MAGIC,
+                .base=90, .peak=110, .start_kmh=20, .end_kmh=160, .smooth_ms=350};
+    CHECK(fov_enabled(&p));
+    char degrees = 0;
+    LONG64 *reference = VirtualAlloc(NULL,4096,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE);
+    CHECK(reference);
+    *reference = lens_bits(LENS_DEFAULT);
+    DWORD old;
+    CHECK(VirtualProtect(reference,4096,PAGE_READONLY,&old));
+    Fov f = {.degrees=&degrees, .reference=reference};
+    Entity car={4,5};
+    int64_t t = frequency;
+    fov_update(&f,&p,car,true,false,0,.033,t);
+    CHECK(degrees==90 && f.angle==90 && !f.failed);
+    double previous=90;
+    for (int i=1;i<=300;i++) {
+        fov_update(&f,&p,car,true,false,50,1./60,t);
+        double value;
+        memcpy(&value,reference,sizeof value);
+        double actual = atan(tan(degrees*.008726646259971648)*LENS_DEFAULT/value)/.008726646259971648;
+        CHECK(degrees==90 && fabs(actual-f.angle)<.00001);
+        CHECK(actual>=previous-.00001 && actual-previous<.13);
+        if (i==1) CHECK(actual>90 && actual<90.1);
+        previous=actual;
+    }
+    CHECK(fabs(previous-110)<.001);
+    MEMORY_BASIC_INFORMATION memory;
+    CHECK(VirtualQuery(reference,&memory,sizeof memory) && memory.Protect==PAGE_READONLY);
+    fov_update(&f,&(Packet){0},car,true,true,0,.033,t+frequency/12);
+    CHECK(degrees==90 && f.angle>109);
+    fov_update(&f,&(Packet){0},car,true,true,0,.033,t+frequency/6);
+    CHECK(!degrees && !f.anchor && *reference==lens_bits(LENS_DEFAULT));
+    degrees=101;
+    fov_update(&f,&p,car,true,false,5,.033,t);
+    CHECK(f.angle<101 && degrees==101);
+    fov_update(&f,&p,car,false,false,5,.033,t);
+    CHECK(degrees==101 && *reference==lens_bits(LENS_DEFAULT));
+    degrees=0;
+    fov_update(&f,&p,car,true,false,50,.033,t);
+    degrees=93; // a newer user choice must survive release
+    fov_release(&f);
+    CHECK(degrees==93 && *reference==lens_bits(LENS_DEFAULT));
+    Fov slow={.angle=90}, fast={.angle=90};
+    for (int i=0;i<15;i++) lens_step(&slow,&p,12,1./30);
+    for (int i=0;i<60;i++) lens_step(&fast,&p,12,1./120);
+    CHECK(fabs(slow.angle-fast.angle)<.00001);
+    CHECK(VirtualFree(reference,0,MEM_RELEASE));
+    Arrows arrows = {0};
+    unsigned command;
+    CHECK(!arrow_bit('W') && !arrow_bit(VK_CONTROL));
+    CHECK(!arrow_event(&arrows,1,true,false,&command) && !command);
+    CHECK(!arrow_event(&arrows,1,true,true,&command) && !command);
+    CHECK(!arrow_event(&arrows,1,false,false,&command));
+    DWORD directions[] = {VK_UP,VK_DOWN,VK_UP,VK_LEFT,VK_RIGHT};
+    for (unsigned i=0;i<5;i++) {
+        unsigned bit = arrow_bit(directions[i]);
+        CHECK(arrow_event(&arrows,bit,true,true,&command) && command);
+        camera_direction(&f,&p,command);
+        CHECK(f.trim == (i==1 || i==4 ? 0 : 2) && f.stock == (i==3));
+        CHECK(arrow_event(&arrows,bit,true,true,&command) && !command);
+        CHECK(arrow_event(&arrows,bit,false,false,&command) && !command);
+    }
+    CHECK(!f.failed && !arrows.held && !arrows.consumed);
+    f.stock = true;
+    ShareKey key = {0};
+    CHECK(!camera_keys(&key, &f, &p, true, true));
+    p.presses = p.held = SHARE_BIT;
+    CHECK(!camera_keys(&key, &f, &p, true, true));
+    p.held = 0;
+    CHECK(camera_keys(&key, &f, &p, true, true));
+    p.held = SHARE_BIT;
+    p.presses ^= SHARE_BIT;
+    CHECK(!camera_keys(&key, &f, &p, true, true));
+    p.held |= 1u << 11;
+    p.presses ^= 1u << 11;
+    CHECK(!camera_keys(&key, &f, &p, true, true));
+    CHECK(!camera_keys(&key, &f, &p, true, true));
+    CHECK(f.trim == 2 && !f.stock && key.suppress == (1u << 11));
+    p.held &= ~SHARE_BIT;
+    CHECK(!camera_keys(&key, &f, &p, true, true) && key.suppress);
+    p.held = 0;
+    CHECK(!camera_keys(&key, &f, &p, true, true) && !key.suppress);
+    p.presses ^= SHARE_BIT | (4u << 11);
+    CHECK(!camera_keys(&key, &f, &p, true, true) && f.stock);
+    p.presses ^= SHARE_BIT | (8u << 11);
+    CHECK(!camera_keys(&key, &f, &p, true, true) && !f.stock && !f.trim);
+    p.presses ^= SHARE_BIT;
+    CHECK(camera_keys(&key, &f, &p, true, false));
+    // Press before the cockpit is detected. No early F7 or fallback on release.
+    p.held = SHARE_BIT;
+    p.presses ^= SHARE_BIT;
+    CHECK(!camera_keys(&key, &f, &p, true, false));
+    p.stamp += 400;
+    p.held = 0;
+    CHECK(!camera_keys(&key, &f, &p, true, true));
+    p.held = SHARE_BIT;
+    p.presses ^= SHARE_BIT;
+    CHECK(!camera_keys(&key, &f, &p, true, true));
+    p.stamp += 100;
+    p.presses ^= 2u << 11;
+    p.held = 0;
+    CHECK(!camera_keys(&key, &f, &p, true, false) && !f.trim);
+    p.held = SHARE_BIT;
+    p.presses ^= SHARE_BIT;
+    CHECK(!camera_keys(&key, &f, &p, true, false));
+    p.stamp += 120;
+    p.held = 0;
+    CHECK(camera_keys(&key, &f, &p, true, false));
+    p.end_kmh = p.start_kmh;
+    CHECK(!fov_enabled(&p));
+    p.end_kmh = 160;
+    p.peak = 121;
+    CHECK(!fov_enabled(&p));
 }
 
 static void pose_test(void)
@@ -793,11 +920,13 @@ static void activation_test(void)
         .character=o.s.character,
         .sample={.magic=DIAGNOSTIC_MAGIC,.version=1,.session=5,.frequency=1000,.degrees=900}};
     CHECK(!strcmp(advance(&d, &f), "diagnostic-only"));
-#define ACT(keys, expected) do { \
-    f.blocked = authorize(&o, &f.sample, validate(&f.sample, f.now, f.frequency), keys, simulated_pads); \
+#define ACT(expected) do { \
+    f.blocked = gate(&o); \
+    if (!f.blocked) f.blocked = validate(&f.sample, f.now, f.frequency); \
+    if (!f.blocked) CHECK(!simulated_pads()); \
     CHECK(!strcmp(advance(&d, &f), expected)); \
 } while (0)
-    ACT(false, "diagnostic-only");
+    ACT("diagnostic-only");
     f.sample.magic = DRIVING_MAGIC;
     f.sample.pad_magic = PAD_MAGIC;
     CHECK(buttons_allowed(&o.s, &f.sample, NULL));
@@ -836,91 +965,82 @@ static void activation_test(void)
     unsafe = o.s;
     unsafe.online = 1;
     CHECK(!buttons_allowed(&unsafe, &f.sample, NULL));
-    ACT(true, "keyboard-driving");
     CHECK(look_allowed(&o, true));
-    CHECK(!queried);
     f.sample.brake = .1f;
-    ACT(false, "waiting-for-fresh-sample");
-    ACT(false, "release-pedals");
-    CHECK(!d.active && !commands && d.feedback_frame);
+    ACT("active");
+    CHECK(d.active && brake_axis > .08f);
     int64_t feedback_start = d.trip.started;
     f.sample.brake = 0;
     // At startup 20.5% right used to block even an 89.9% pedal press.
     f.sample.steering = .205f;
-    ACT(false, "active");
+    ACT("active");
     CHECK(feedback_start && d.trip.started == feedback_start);
     CHECK(steer > .18f && !throttle);
     f.sample.gas = .899f;
-    ACT(false, "active");
+    ACT("active");
     CHECK(steer > .18f && throttle > .89f);
     // Reproduce frames 5979 and 6922. Neither contains a physical steering input.
     o.stock_steer = -.024f;
     o.stock_throttle = .122f;
     f.sample.steering = .010f;
     f.sample.gas = .120f;
-    ACT(false, "active");
+    ACT("active");
     CHECK(!steer && throttle > .10f);
     o.stock_throttle = .438f;
     f.sample.steering = .006f;
     f.sample.gas = .368f;
-    ACT(false, "active");
+    ACT("active");
     CHECK(!steer && throttle > .35f);
     pad_count = 1;
     axes[2] = 32767; // camera only
     for (int i = -100; i <= 100; ++i) {
         f.sample.steering = i / 100.f;
         o.stock_steer = -i / 100.f;
-        ACT(false, "active");
+        ACT("active");
         CHECK(throttle > .35f && fabsf(steer - f.sample.steering) <= .021f);
     }
     int before = commands;
     axes[0] = -20000;
-    ACT(false, "gamepad-driving");
+    ACT("active");
     axes[0] = 0;
     axes[4] = 30000;
-    ACT(false, "gamepad-driving");
+    ACT("active");
     axes[4] = 0;
     axes[5] = 20000;
-    ACT(false, "gamepad-driving");
+    ACT("active");
     axes[5] = 0;
     missing = true;
-    ACT(false, "pad-state-unknown");
+    ACT("active");
     missing = false;
-    ACT(false, "waiting-for-fresh-sample");
-    ACT(false, "release-pedals");
-    CHECK(commands == before && !d.active);
+    CHECK(commands == before + 8 && d.active && throttle > .35f);
     f.sample.gas = 0;
     f.sample.steering = -.368f;
-    ACT(false, "active");
+    ACT("active");
     CHECK(steer < -.35f && !throttle);
     // Frame 8304: resume from the Xbox controller without recentering.
     f.sample.gas = .836f;
-    ACT(false, "active");
+    ACT("active");
     CHECK(steer < -.35f && throttle > .83f);
-    ACT(true, "keyboard-driving");
-    ACT(false, "waiting-for-fresh-sample");
-    ACT(false, "release-pedals");
     f.sample.gas = 0;
     f.sample.steering = -1;
-    ACT(false, "active");
+    ACT("active");
     CHECK(steer == -1 && !throttle);
     o.s.pause = 1;
-    ACT(false, "paused-or-unknown");
+    ACT("paused-or-unknown");
     o.s.pause = 0;
     f.sample.steering = 1;
-    ACT(false, "waiting-for-fresh-sample");
-    ACT(false, "active");
+    ACT("active");
     CHECK(steer == 1 && !throttle);
     f.sample.gas = 1;
-    ACT(false, "active");
+    ACT("active");
     CHECK(steer == 1 && throttle == 1);
     f.sample.brake = 1;
-    ACT(false, "active");
+    ACT("active");
     CHECK(steer == 1 && !throttle && brake_axis == 1);
     f.character = (int)0xD058819F;
-    ACT(false, "vehicle-or-driver-change");
+    ACT("vehicle-or-driver-change");
     f.sample.stamp -= 101;
-    ACT(false, "stale-wheel");
+    ACT("stale-wheel");
     CHECK(!d.active);
     wheel_pad = (WheelPad){.id=7, .ready=true, .sent=1u<<16};
     axes[5] = 32767;
@@ -962,6 +1082,23 @@ static void log_test(void)
 
 int main(int argc, char **argv)
 {
+    if (argc == 3 && !strcmp(argv[1], "--fov-host")) {
+        wchar_t path[MAX_PATH];
+        CHECK(MultiByteToWideChar(CP_ACP, 0, argv[2], -1, path, MAX_PATH));
+        CHECK(fov_build(path));
+        HMODULE image = LoadLibraryExW(path, NULL, DONT_RESOLVE_DLL_REFERENCES);
+        Fov lens={0};
+        CHECK(image && lens_bind(&lens,(BYTE *)image));
+        Packet profile={.fov_magic=FOV_MAGIC,.base=90,.peak=110,.start_kmh=20,.end_kmh=160,.smooth_ms=350};
+        char original=*lens.degrees;
+        fov_update(&lens,&profile,(Entity){1,2},true,false,35,1./30,1);
+        CHECK(lens.anchor && !lens.failed && *lens.reference!=lens_bits(LENS_DEFAULT));
+        fov_release(&lens);
+        CHECK(*lens.reference==lens_bits(LENS_DEFAULT) && *lens.degrees==original);
+        FreeLibrary(image);
+        puts("Vodka FOV image verified (no execution)");
+        return 0;
+    }
     if (argc == 3 && !strcmp(argv[1], "--telemetry")) {
         CHECK(!strncmp(argv[2], "Local\\GTA6Wheel.Test.", 20));
         LARGE_INTEGER hz;
@@ -1000,7 +1137,7 @@ int main(int argc, char **argv)
             int16_t (*axis)(void *, int) = (void *)GetProcAddress(lib, "SDL_GetGamepadAxis");
             CHECK(update && button && axis);
             Packet p = {.session=1};
-            CHECK(pad_update(&p, true, false));
+            CHECK(pad_update(&p, true, false, 0));
             void *pad = open_pad(wheel_pad.id);
             CHECK(pad);
             update();
@@ -1008,7 +1145,7 @@ int main(int argc, char **argv)
             for (int i=0; i<17; ++i) {
                 p.held = 1u << i;
                 p.presses ^= p.held;
-                CHECK(pad_update(&p, true, false));
+                CHECK(pad_update(&p, true, false, 0));
                 update();
                 for (int j=0; j<15; ++j) CHECK(button(pad,j) == (j == i && i != 4));
                 CHECK(axis(pad,4) == (i == 15 ? INT16_MAX : 0));
@@ -1024,30 +1161,30 @@ int main(int argc, char **argv)
             CHECK(!axis(pad,2) && !axis(pad,3));
             CHECK(pad_look(&p, true));
             p.held = 9u << 11;
-            CHECK(pad_update(&p, true, true));
+            CHECK(pad_update(&p, true, true, 0));
             CHECK(pad_look(&p, true));
             update();
             CHECK(axis(pad,2) > 22000 && axis(pad,3) < -22000);
             CHECK(!button(pad,11) && !button(pad,14));
             p.held = 32u | (9u << 17);
-            CHECK(pad_update(&p, true, true));
+            CHECK(pad_update(&p, true, true, 0));
             update();
             CHECK(!axis(pad,2) && !axis(pad,3));
             CHECK(button(pad,11) && button(pad,14));
             p.held = 9u << 17;
-            CHECK(pad_update(&p, true, false));
+            CHECK(pad_update(&p, true, false, 0));
             CHECK(pad_look(&p, true));
             update();
             CHECK(axis(pad,2) > 22000 && axis(pad,3) < -22000);
-            CHECK(pad_update(&p, false, false));
+            CHECK(pad_update(&p, false, false, 0));
             update();
             CHECK(!axis(pad,2) && !axis(pad,3));
-            CHECK(pad_update(&p, true, false) && !wheel_pad.sent);
+            CHECK(pad_update(&p, true, false, 0) && !wheel_pad.sent);
             p.held = 0;
-            CHECK(pad_update(&p, true, false));
+            CHECK(pad_update(&p, true, false, 0));
             p.presses ^= 1;
-            CHECK(pad_update(&p, true, false) && wheel_pad.sent == 1);
-            CHECK(pad_update(&p, true, false) && !wheel_pad.sent);
+            CHECK(pad_update(&p, true, false, 0) && wheel_pad.sent == 1);
+            CHECK(pad_update(&p, true, false, 0) && !wheel_pad.sent);
             // Only the simulated Vodka side opened a gamepad. Exercise the
             // real SDL trigger conversion together with the actual drive step.
             void *(*lookup)(uint32_t) = (void *)GetProcAddress(lib, "SDL_GetGamepadFromID");
@@ -1055,7 +1192,7 @@ int main(int argc, char **argv)
             pad_count = 1;
             ids[0] = wheel_pad.id;
             Pads api = {lock_pads, unlock_pads, release_pads, list_pads, lookup, axis, connected};
-            CHECK(!check_pads(&api) && wheel_pad.host_open);
+            CHECK(!check_pads(&api, true) && wheel_pad.host_open);
             Entity ped = {10,11};
             p.degrees = 540;
             p.gas = 1;
@@ -1106,10 +1243,9 @@ int main(int argc, char **argv)
                 .sample={.magic=DRIVING_MAGIC, .version=1, .session=1, .frequency=1000, .degrees=540}};
             f.sample.gas = 1;
             f.sample.brake = 1;
-            advance(&d, &f);
-            CHECK(!strcmp(advance(&d, &f), "release-pedals"));
+            CHECK(!strcmp(advance(&d, &f), "active"));
             update();
-            CHECK(!axis(pad,4) && !axis(pad,5) && !commands);
+            CHECK(axis(pad,4) == INT16_MAX && !axis(pad,5) && commands == 1);
             f.sample.gas = 0;
             f.sample.brake = 0;
             CHECK(!strcmp(advance(&d, &f), "active"));
@@ -1120,7 +1256,7 @@ int main(int argc, char **argv)
                 CHECK(!strcmp(advance(&d, &f), "active"));
                 update();
                 CHECK(abs(axis(pad,5) - 32767 * i / 4) <= 1 && !axis(pad,4));
-                CHECK(!check_pads(&api) && wheel_pad.host_open);
+                CHECK(!check_pads(&api, true) && wheel_pad.host_open);
                 CHECK(commands == before + 1 && isnan(d.last_throttle));
                 CHECK(fabsf(steer - .5f) < .001f);
             }
@@ -1131,22 +1267,22 @@ int main(int argc, char **argv)
                 CHECK(!strcmp(advance(&d, &f), "active"));
                 update();
                 CHECK(abs(axis(pad,4) - 32767 * i / 4) <= 1 && !axis(pad,5));
-                CHECK(!check_pads(&api) && wheel_pad.host_open);
+                CHECK(!check_pads(&api, true) && wheel_pad.host_open);
                 CHECK(commands == before + 1 && !brake_commands && isnan(d.last_throttle));
                 CHECK(fabsf(steer - .5f) < .001f && !wheel_pad.gas);
             }
             p.held = 1u << 16;
-            CHECK(pad_update(&p, true, false));
+            CHECK(pad_update(&p, true, false, 0));
             update();
             CHECK(axis(pad,4) == INT16_MAX && !axis(pad,5));
             p.held = 1u << 15;
-            CHECK(pad_update(&p, true, false));
+            CHECK(pad_update(&p, true, false, 0));
             f.sample.brake = .51f;
             advance(&d, &f);
             update();
             CHECK(axis(pad,4) == INT16_MAX);
             p.held = 0;
-            CHECK(pad_update(&p, true, false));
+            CHECK(pad_update(&p, true, false, 0));
             update();
             CHECK(abs(axis(pad,4) - 16383) <= 1);
             f.sample.brake = .02f;
@@ -1161,12 +1297,12 @@ int main(int argc, char **argv)
             advance(&d, &f);
             update();
             CHECK(axis(pad,4) > 16000);
-            CHECK(pad_update(&p, false, false));
+            CHECK(pad_update(&p, false, false, 0));
             update();
             CHECK(!axis(pad,4) && !wheel_pad.brake);
             // Pause still permits menu buttons. Only the active trip owns the
             // brake pedal, so a pause must revoke it even if SDL stays open.
-            CHECK(pad_update(&p, true, false));
+            CHECK(pad_update(&p, true, false, 0));
             advance(&d, &f);
             update();
             CHECK(axis(pad,4) > 16000);
@@ -1199,7 +1335,7 @@ int main(int argc, char **argv)
         }
         release(devices);
         const char *reason = NULL;
-        for (int i = 0; i < 1000 && !reason; ++i) reason = host_pads();
+        for (int i = 0; i < 1000 && !reason; ++i) reason = host_pads(false);
         printf("SDL input check (%d pads): %s\n", count, reason ? reason : "clear");
         for (int i = 0; i < count; ++i) close_pad(opened[i]);
         free(opened);
@@ -1212,15 +1348,17 @@ int main(int argc, char **argv)
         LARGE_INTEGER hz;
         CHECK(QueryPerformanceFrequency(&hz));
         for (int i=0; i<100; i++) {
-            Packet p = read_packet(argv[1]);
+            Packet p = read_packet(argv[1], NULL);
             if (!validate(&p,clock_now(),hz.QuadPart) && p.sequence >= 4) {
                 CHECK(p.steering == (p.magic == DRIVING_MAGIC ? .5f : -.5f));
                 CHECK(p.gas == .75f && p.brake == .25f && p.usb == 1 && p.degrees == 900);
                 if (p.magic == DRIVING_MAGIC) {
                     CHECK(p.pad_magic == PAD_MAGIC && p.held == 0x10001 && p.presses == p.held);
                     CHECK(p.pose_magic == POSE_MAGIC && p.yaw_cd == -5400 && p.pitch_cd == 1200);
+                    CHECK(fov_enabled(&p) && p.fov_magic == FOV_MAGIC && p.base == 91 && p.peak == 108 &&
+                          p.start_kmh == 26 && p.end_kmh == 301 && p.smooth_ms == 555);
                 }
-                else CHECK(!p.pad_magic && !p.held && !p.presses);
+                else CHECK(!p.pad_magic && !p.held && !p.presses && !p.fov_magic);
                 return 0;
             }
             Sleep(2);
@@ -1233,6 +1371,7 @@ int main(int argc, char **argv)
     drive_test();
     button_event_test();
     share_test();
+    fov_test();
     pose_test();
     activation_test();
     log_test();

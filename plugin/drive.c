@@ -21,9 +21,7 @@ const char *reset(Drive *d, const char *reason, Record record)
     // Commands expire each frame. Never send a zero command to the old vehicle.
     if (d->active) record(&d->trip, reason);
     d->active = false;
-    d->feedback_frame = false;
     d->applied_frame = false;
-    d->eligible_since = 0;
     return reason;
 }
 
@@ -34,7 +32,6 @@ float travel(float v)
 
 const char *step(Drive *d, const Frame *f, Output output, Record record)
 {
-    d->feedback_frame = false;
     d->applied_frame = false;
     const Packet *p = &f->sample;
     int64_t limit = f->frequency / 10;
@@ -48,25 +45,29 @@ const char *step(Drive *d, const Frame *f, Output output, Record record)
     d->previous = f->now;
     d->frame = f->frame;
     if (next) d->last_change = f->now;
-    if (gap || late || slow) return reset(d, "stale-game", record);
+    // A long interval between frames doesn't invalidate the current observation.
+    if (slow || (!next && (gap || late))) return reset(d, "stale-game", record);
     if (f->blocked) return reset(d, f->blocked, record);
     const char *error = validate(p, f->now, f->frequency);
     if (error) return reset(d, error, record);
     if (p->magic != DRIVING_MAGIC) return reset(d, "diagnostic-only", record);
 
     Trip *t = &d->trip;
-    if (!d->eligible_since) {
-        *t = (Trip){.vehicle=f->vehicle, .player=f->player, .model=f->model,
-                    .character=f->character, .session=p->session, .profile=p->fingerprint};
-        d->eligible_since = f->now;
-    } else {
+    if (d->active) {
         if (!equal(t->vehicle, f->vehicle) || !equal(t->player, f->player) ||
             t->model != f->model || t->character != f->character)
             return reset(d, "vehicle-or-driver-change", record);
-        if (p->session != t->session || p->fingerprint != t->profile ||
-            p->sequence < d->sequence || p->stamp < d->sample_time ||
-            p->stamp - d->sample_time > limit)
+        if (p->session != t->session || p->fingerprint != t->profile)
+            reset(d, "bridge-interrupted", record);
+        else if (p->sequence < d->sequence || p->stamp < d->sample_time)
             return reset(d, "bridge-interrupted", record);
+    }
+    if (!next) return d->active ? "active" : "waiting-for-frame";
+    if (!d->active) {
+        *t = (Trip){.vehicle=f->vehicle, .player=f->player, .model=f->model,
+                    .character=f->character, .session=p->session, .profile=p->fingerprint,
+                    .started=f->now};
+        d->active = true;
     }
     d->sequence = p->sequence;
     d->sample_time = p->stamp;
@@ -74,20 +75,6 @@ const char *step(Drive *d, const Frame *f, Output output, Record record)
     float steer = copysignf(travel(fabsf(p->steering)), p->steering);
     float brake = travel(p->brake);
     float gas = brake > 0 ? 0 : travel(p->gas);
-    if (!d->active) {
-        // Steering is an absolute position. A turned wheel must never lock out
-        // a new pedal press after entering the car or returning from a pad.
-        if (!next || p->stamp <= d->eligible_since) return "waiting-for-fresh-sample";
-        // A validated driver can feel the wheel while drive inputs are still
-        // interlocked. Never use held pedals to start applying throttle.
-        if (!t->started) t->started = f->now;
-        if (gas || brake) {
-            d->feedback_frame = true;
-            return "release-pedals";
-        }
-        d->active = true;
-    }
-    if (!next) return "active";
     // Negative THROTTLE means reverse drive. Keep the two pedals separate.
     Applied applied = output(f->vehicle, steer, gas, brake);
     if (applied == NO_AXES) return reset(d, "direct-failed", record);

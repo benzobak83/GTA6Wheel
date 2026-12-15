@@ -179,6 +179,56 @@ public class DriveBridgeTests
         Assert.Equal(0L, view.ReadInt64(0));
     }
 
+    [Fact]
+    public void CameraSettingsUpgradeWithoutLosingCustomFov()
+    {
+        string directory = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(directory, "fov-v1.json"),
+                """{"Enabled":true,"Base":95,"Peak":108,"StartKmh":30,"EndKmh":180,"SmoothMs":400}""");
+            var old = FovProfile.Load(directory);
+            Assert.Equal(new FovProfile(true,95,108,30,180,400), old);
+            Assert.True(old.Valid);
+            Assert.False((old with { Base = 69 }).Valid);
+            Assert.False((old with { Peak = 121 }).Valid);
+            File.WriteAllText(Path.Combine(directory, "fov-v2.json"), """{"Base":80,"Peak":90}""");
+            Assert.Equal(new FovProfile(), FovProfile.Load(directory));
+            new FovProfile().Save(directory);
+            Assert.Equal(new FovProfile(), FovProfile.Load(directory));
+        }
+        finally { Directory.Delete(directory, recursive: true); }
+    }
+
+    [Fact]
+    public void FovPersistsAndCanBeDisabledLive()
+    {
+        string directory = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            var lens = FovProfile.Load(directory);
+            Assert.Equal(new FovProfile(true,90,110,20,160,350), lens);
+            using var driver = new DriveBridge(Kit(), name, true, () => 0, fov: () => lens);
+            using var reader = MemoryMappedFile.OpenExisting(name);
+            using var view = reader.CreateViewAccessor();
+            driver.Publish(() => [500, 0, 1000]);
+            Assert.Equal(FovProfile.Magic, view.ReadUInt32(88));
+            lens = lens with { Base = 85, EndKmh = 125 };
+            lens.Save(directory);
+            Assert.Equal(lens, FovProfile.Load(directory));
+            driver.Publish(() => [500, 0, 1000]);
+            Assert.Equal(FovProfile.Magic, view.ReadUInt32(88));
+            Assert.Equal(85, view.ReadByte(92));
+            lens = lens with { Enabled = false };
+            driver.Publish(() => [500, 0, 1000]);
+            Assert.Equal(0u, view.ReadUInt32(88));
+            Assert.False((lens with { Peak = 80 }).Valid);
+            Assert.False((lens with { StartKmh = 125 }).Valid);
+            Assert.False((lens with { SmoothMs = 0 }).Valid);
+        }
+        finally { Directory.Delete(directory, recursive: true); }
+    }
+
     // plugin/test.ps1 supplies the freshly compiled C reader for this run.
     [Theory]
     [InlineData(false)]
@@ -187,7 +237,7 @@ public class DriveBridgeTests
     {
         string? executable = Environment.GetEnvironmentVariable("GTA6WHEEL_TEST_READER");
         var pose = new LookInput();
-        using var bridge = new DriveBridge(Kit(), name, drive, () => 0x10001u, pose);
+        using var bridge = new DriveBridge(Kit(), name, drive, () => 0x10001u, pose, () => new(true, 91, 108, 26, 301, 555));
         Assert.Equal(new Reading(-.5, .75, .25), bridge.Publish(() => [250, 750, 750]));
         if (executable is null) return;
         using var process = Process.Start(new ProcessStartInfo(executable, name)

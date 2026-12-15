@@ -11,7 +11,8 @@ internal sealed class DriveBridge : IDisposable
 {
     internal sealed class LateSampleException() : IOException(Localize("Пропущен замер старше 100 мс."));
     internal const string Name = @"Local\GTA6Wheel.S2.v1";
-    internal const int Size = 88;
+    internal const int Size = 104;
+    private readonly Func<FovProfile>? fov;
     private readonly Func<uint>? buttons;
     private readonly LookInput? look;
     private uint held, presses;
@@ -24,12 +25,13 @@ internal sealed class DriveBridge : IDisposable
     private long session = BitConverter.ToInt64(Guid.NewGuid().ToByteArray());
 
     public DriveBridge(Calibration calibration, string name = Name, bool drive = false, Func<uint>? buttons = null,
-        LookInput? look = null)
+        LookInput? look = null, Func<FovProfile>? fov = null)
     {
         this.calibration = calibration;
         this.drive = drive;
         this.buttons = drive ? buttons : null;
         this.look = this.buttons is null ? null : look;
+        this.fov = this.buttons is null ? null : fov;
         try
         {
             // CreateNew is the single-publisher lock for this Windows session.
@@ -68,8 +70,10 @@ internal sealed class DriveBridge : IDisposable
             // Retain a press shorter than one game frame, without repeating a held key.
             presses ^= keys & ~held;
             held = keys;
-            long now = Stopwatch.GetTimestamp();
-            if (now - start > Stopwatch.Frequency / 10)
+            // Keep camera reads and profile loading outside the shared packet write.
+            ulong pose = look?.Read(Stopwatch.GetTimestamp(), keys) ?? 0UL;
+            var currentFov = fov?.Invoke();
+            if (Stopwatch.GetTimestamp() - start > Stopwatch.Frequency / 10)
             {
                 last = 0;
                 throw new LateSampleException();
@@ -89,7 +93,17 @@ internal sealed class DriveBridge : IDisposable
             view.Write(48, (float)value.Brake);
             view.Write(68, held);
             view.Write(72, presses);
-            view.Write(80, look?.Read(now, keys) ?? 0UL);
+            view.Write(80, pose);
+            if (currentFov is { Enabled: true, Valid: true } lens)
+            {
+                view.Write(88, FovProfile.Magic);
+                view.Write(92, (byte)lens.Base);
+                view.Write(93, (byte)lens.Peak);
+                view.Write(94, (ushort)lens.StartKmh);
+                view.Write(96, (ushort)lens.EndKmh);
+                view.Write(98, (ushort)lens.SmoothMs);
+            }
+            else view.Write(88, 0u);
             Thread.MemoryBarrier();
             view.Write(0, ++sequence);
             return value;
@@ -105,7 +119,7 @@ internal sealed class DriveBridge : IDisposable
     public void Run(Func<int[]> read, ForceFeedback? feedback = null)
     {
         Console.WriteLine(drive
-            ? Localize("Пробный заезд. Только одиночный сюжет офлайн. Отпустите обе педали, WASD, левый стик и триггеры. Управление включится при любом положении руля. В окне показан физический руль (влево минус, вправо плюс). Для игры знак поворота изменён.")
+            ? Localize("Пробный заезд. Только одиночный сюжет офлайн. После посадки и возврата в игру руль и нажатые педали действуют сразу. В окне показан физический руль (влево минус, вправо плюс). Для игры знак поворота изменён.")
             : Localize("Диагностика. Управление автомобилем отключено."));
         if (buttons != null)
         {

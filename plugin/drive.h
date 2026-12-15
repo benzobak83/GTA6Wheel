@@ -15,8 +15,12 @@ typedef struct {
     uint32_t pad_magic, held, presses, reserved;
     uint32_t pose_magic;
     int16_t yaw_cd, pitch_cd; // centidegrees, right/down positive
+    uint32_t fov_magic;
+    uint8_t base, peak;
+    uint16_t start_kmh, end_kmh, smooth_ms;
 } Packet;
-_Static_assert(sizeof(Packet) == 88, "S2W1 + PAD1 + POS1");
+_Static_assert(sizeof(Packet) == 104, "S2W1 + PAD1 + POS1 + FOV1");
+#define FOV_MAGIC 0x31564f46u // horizontal, 16:9
 #define POSE_MAGIC 0x31534F50u
 #define PAD_MAGIC 0x31444150u
 #define LOOK_MAGIC 0x32444150u // PAD2: reserved holds signed right X/Y, low word first
@@ -36,10 +40,10 @@ typedef struct {
 
 typedef struct {
     Trip trip;
-    int64_t previous, last_change, eligible_since, sample_time;
+    int64_t previous, last_change, sample_time;
     uint32_t frame;
     uint64_t sequence;
-    bool active, applied_frame, feedback_frame;
+    bool active, applied_frame;
     float last_steer, last_throttle, last_brake;
     const char *timing;
 } Drive;

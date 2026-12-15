@@ -47,7 +47,7 @@ internal sealed partial class MainForm : Form
 
     public MainForm()
     {
-        Text = $"GTA6Wheel  ·  {typeof(MainForm).Assembly.GetName().Version!.ToString(3)}  ·  Head Look";
+        Text = $"GTA6Wheel  ·  {typeof(MainForm).Assembly.GetName().Version!.ToString(3)}  ·  Head Look + FOV";
         Font = new Font("Segoe UI", 10);
         ForeColor = Ink;
         BackColor = Color.FromArgb(239, 244, 241);
@@ -62,6 +62,7 @@ internal sealed partial class MainForm : Form
         };
         content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         content.Controls.Add(Section(Localize("Руль и педали"), profile, Row(select, check, calibrate, bindings)));
+        content.Controls.Add(FovPanel());
         content.Controls.Add(LookPanel());
         var effects = RoadPanel();
         content.Controls.Add(Section(Localize("Заезд"), Row(useRoad, TextLabel(Localize("Сила, %")), strength),
@@ -375,10 +376,10 @@ internal sealed partial class MainForm : Form
                 try { calibration = Store.Load(wheel.Configuration); }
                 catch (InvalidDataException ex) { throw new InvalidDataException(Localize("Проверьте подключение и повторите калибровку. ") + ex.Message, ex); }
                 if (cancel.IsCancellationRequested) return;
-                using var bridge = new DriveBridge(calibration, drive: true, buttons: () => wheel.Buttons, look: camera?.Input);
+                using var bridge = new DriveBridge(calibration, drive: true, buttons: () => wheel.Buttons, look: camera?.Input, fov: () => lens);
                 var read = wheel.StartPolling();
                 void Report(string message) => Interlocked.Exchange(ref latestReading, message);
-                Report(Localize("Передатчик запущен. Войдите в сюжет и отпустите педали в машине."));
+                Report(Localize("Передатчик запущен. После посадки за руль нажатые педали сработают сразу."));
                 if (feedback == null) bridge.Run(read, null, cancel.Token.WaitHandle, Report);
                 else Program.RunFeedback(bridge, wheel, calibration.Profile, read, limit, directory,
                     stop: cancel.Token.WaitHandle, report: Report, controls: feedback);

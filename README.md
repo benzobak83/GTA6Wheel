@@ -15,7 +15,7 @@ You’ll need **Windows x64**, **GTA VI 1.0.2.1** and **Vodka with [VISE](https:
 3. Under **Vodka plugin**, click **Install** and select the folder containing `vodka.exe`.
 4. Click **Start driving** and leave the window open. Launch offline story mode through Vodka.
 
-Once you’re in the driver’s seat, **release both pedals fully**, then gently press the throttle.
+**Release both pedals before taking the driver’s seat or returning to the game.** Steering and pedal input take effect immediately, including after a pause or Alt+Tab.
 
 **Next time**, open **Start.cmd → Start driving** and launch the game. Your calibration is saved.
 
@@ -40,12 +40,25 @@ Open **Buttons and FFB…**, choose an action and press a wheel button. Click **
 | Action | T300RS |
 | --- | --- |
 | Enter or exit a vehicle | △ |
-| Toggle first-person view | Share |
+| Toggle first-person view | Tap Share |
 | Look around | D-pad while driving, PS + D-pad on foot |
 | Use the phone | PS + D-pad while driving, D-pad on foot |
 | Recenter Head Look | Look straight ahead and hold PS for about 0.75 s |
 
 Release both pedals after leaving the vehicle. On foot, throttle moves you forward, brake moves you backward and the wheel steers your direction of movement.
+
+</details>
+
+<details>
+<summary><strong>Smooth cockpit FOV</strong></summary>
+
+Dynamic FOV requires the verified build of Vodka 0.7.3. Tap **Share** (under 0.4 s) or press **F7** for first person. GTA6Wheel adjusts the native lens. The game controls seating position, clipping and steering wheel placement.
+
+Use **Cockpit view → Dynamic FOV → Configure…** to adjust horizontal angles at 16:9. By default the view widens smoothly from 90° to 110° between 20 and 160 km/h. Increase smoothing (default 350 ms) for slower changes. **Apply** saves `%LOCALAPPDATA%\GTA6Wheel\fov-native.json` and updates the running bridge.
+
+Hold **Share** and press the D-pad or keyboard arrows, or use **Ctrl + arrow**. ↑/↓ temporarily change the angle by 2° within 70–120°, ← restores the Vodka setting, and → restores the saved profile without trim.
+
+The plugin verifies the Vodka build and adjusts the native FOV scale in process memory. Disabling the feature, leaving the car or switching views restores the original values. In `vise.log`, `fov` shows the calculated horizontal angle. Zero means no override.
 
 </details>
 
@@ -77,7 +90,7 @@ Head Look works from the driver’s seat. Frames are processed locally and never
 
 - **Wheel missing?** Open **Devices… → Refresh list** and select it manually. If it’s missing there too, check the driver, USB connection and PC mode in `joy.cpl`.
 - **Plugin won’t install?** Close the game and check that the selected folder contains both `vodka.exe` and `vise_core.dll`. The plugin needs VISE ABI 1.5 or later in the 1.x series.
-- **Car won’t move?** Check that Vodka has the GTA6Wheel plugin enabled. After pausing or using Alt+Tab, return to the game and release the pedals, WASD, left stick and triggers.
+- **Car won’t move?** Check that Vodka has the GTA6Wheel plugin enabled. Return to the game and release WASD, the left stick and the triggers.
 
 ## Updates and removal
 

@@ -102,8 +102,7 @@ static void publish(const Drive *d, int64_t measured, float mps)
     if (!telemetry) return;
     // Repeated "active" callbacks must not renew an old frame.
     if (d && d->active && !d->applied_frame) return;
-    if (d && !d->active && d->eligible_since && d->trip.started && !d->feedback_frame) return;
-    bool active = d && (d->active || d->feedback_frame) && isfinite(mps) && mps >= 0;
+    bool active = d && d->active && isfinite(mps) && mps >= 0;
     Telemetry value = {.magic=0x31543353, .version=1, .game=game, .frequency=frequency,
         .pid=GetCurrentProcessId(), .active=active, .pose_magic=POSE_MAGIC,
         .pose_status=d ? pose_status : 0};
@@ -162,13 +161,40 @@ static void record(const Trip *t, const char *reason)
 
 // Reopen each tick. Keeping a view would pin a dead publisher's mapping.
 // Retry a collision briefly within the same view. Never reuse an earlier packet.
-static Packet read_packet(const char *name)
+static Packet snapshot(const Packet *view, size_t bytes, const Packet *previous)
+{
+    const volatile uint64_t *seq = &view->sequence;
+    for (int attempt = 0; attempt < 128; attempt++) {
+        uint64_t before = *seq;
+        if (!before) return (Packet){0}; // explicitly revoked
+        if (!(before & 1)) {
+            Packet p = {0};
+            MemoryBarrier();
+            memcpy(&p, view, bytes);
+            MemoryBarrier();
+            if (before == p.sequence && before == *seq) return p;
+        }
+        YieldProcessor();
+    }
+    // A write is still in progress. Never extend the original 100 ms lifetime.
+    uint64_t busy = *seq;
+    if (previous && (busy & 1) && busy > previous->sequence &&
+        *(const volatile uint64_t *)&view->session == previous->session && *seq == busy)
+        return *previous;
+    return (Packet){0};
+}
+
+static Packet read_packet(const char *name, const Packet *previous)
 {
     Packet p = {0};
     HANDLE file = OpenFileMappingA(FILE_MAP_READ, FALSE, name);
     if (!file) return p;
     size_t bytes = sizeof p;
     const Packet *view = MapViewOfFile(file, FILE_MAP_READ, 0, 0, bytes);
+    if (!view) {
+        bytes = offsetof(Packet, fov_magic); // POS1 without FOV1
+        view = MapViewOfFile(file, FILE_MAP_READ, 0, 0, bytes);
+    }
     if (!view) {
         bytes = offsetof(Packet, pose_magic); // PAD1 and PAD2 before absolute tracking
         view = MapViewOfFile(file, FILE_MAP_READ, 0, 0, bytes);
@@ -178,18 +204,7 @@ static Packet read_packet(const char *name)
         view = MapViewOfFile(file, FILE_MAP_READ, 0, 0, bytes);
     }
     if (view) {
-        const volatile uint64_t *seq = &view->sequence;
-        // A managed publisher writes several fields between its sequence
-        // stores. Allow a short collision to clear without dropping the trip.
-        for (int attempt = 0; attempt < 128; attempt++) {
-            uint64_t before = *seq;
-            MemoryBarrier();
-            memcpy(&p, view, bytes);
-            MemoryBarrier();
-            if (!(before & 1) && before == p.sequence && before == *seq) break;
-            p = (Packet){0};
-            YieldProcessor();
-        }
+        p = snapshot(view, bytes, previous);
         UnmapViewOfFile(view);
     }
     CloseHandle(file);
@@ -213,6 +228,8 @@ static int scalar(uint64_t hash, unsigned count, const uint64_t *args)
     uint64_t value;
     return invoke(hash, count, args, 1, &value) ? (int)value : -1;
 }
+
+#include "fov.h"
 
 // Read-only game telemetry. Treat unknown channels as missing, never as damage.
 static Damage sample_damage(Entity vehicle)
@@ -395,9 +412,7 @@ static const char *gate(const Observation *o)
     return NULL;
 }
 
-// Vehicle steering is a processed value. It moves even when the wheel is
-// centered (e.g. -0.024 at 2 m/s). Only check actual competing controls.
-// The wheel's own button pad must not compete with steering and pedals.
+// Only walking yields to other controllers. Driving uses the wheel pad directly.
 typedef struct {
     void (*lock)(void), (*unlock)(void), (*release)(void *);
     uint32_t *(*list)(int *);
@@ -406,12 +421,18 @@ typedef struct {
     bool (*connected)(void *);
 } Pads;
 
-static const char *check_pads(const Pads *api)
+static const char *check_pads(const Pads *api, bool driving)
 {
     wheel_pad.host_open = false;
     if (!api->lock || !api->unlock || !api->list || !api->release ||
         !api->lookup || !api->axis || !api->connected) return "pad-api-unavailable";
     api->lock();
+    if (driving) {
+        void *pad = wheel_pad.id ? api->lookup(wheel_pad.id) : NULL;
+        wheel_pad.host_open = pad && api->connected(pad);
+        api->unlock();
+        return NULL;
+    }
     int count = 0;
     uint32_t *ids = api->list(&count);
     const char *reason = ids && count >= 0 ? NULL : "pad-list-unknown";
@@ -436,7 +457,7 @@ static const char *check_pads(const Pads *api)
     return reason;
 }
 
-static const char *host_pads(void)
+static const char *host_pads(bool driving)
 {
     HMODULE sdl = GetModuleHandleW(L"SDL3.dll");
     if (!sdl) return "pad-api-unavailable";
@@ -449,7 +470,7 @@ static const char *host_pads(void)
         .connected = (void *)GetProcAddress(sdl, "SDL_GamepadConnected"),
         .axis = (void *)GetProcAddress(sdl, "SDL_GetGamepadAxis")
     };
-    return check_pads(&api);
+    return check_pads(&api, driving);
 }
 
 static bool down(int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; }
@@ -459,7 +480,9 @@ static bool down(int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; }
 typedef struct {
     uint64_t session;
     uint32_t presses;
-    bool armed;
+    bool armed, pending, used;
+    int64_t pressed_at;
+    uint32_t arrows, suppress;
 } ShareKey;
 static ShareKey share;
 static HANDLE key_thread;
@@ -468,8 +491,49 @@ static bool share_pressed(ShareKey *key, const Packet *p, bool allowed)
 {
     bool changed = ((p->presses ^ key->presses) & SHARE_BIT) != 0;
     bool fire = allowed && key->armed && p->session == key->session && changed;
-    *key = (ShareKey){p->session, p->presses, allowed && !(p->held & SHARE_BIT)};
+    key->session = p->session;
+    key->presses = p->presses;
+    key->armed = allowed && !(p->held & SHARE_BIT);
     return fire;
+}
+
+static void camera_direction(Fov *f, const Packet *p, unsigned direction)
+{
+    switch (direction) {
+    case 1: f->trim = min(f->trim + 2, 120 - p->base); f->stock = false; break;
+    case 2: f->trim = max(f->trim - 2, 70 - p->base); f->stock = false; break;
+    case 4: f->stock = true; break;
+    case 8: f->stock = false; f->failed = false; f->trim = 0; break;
+    }
+}
+
+#include "camera_hotkeys.h"
+
+// Decide on release even while entering first person. A hold or chord
+// must never turn into F7 if the cockpit is temporarily unavailable.
+static bool camera_keys(ShareKey *key, Fov *f, const Packet *p, bool allowed, bool cockpit)
+{
+    const uint32_t mask = 15u << 11;
+    bool same = key->session == p->session;
+    uint32_t edge = (key->presses ^ p->presses) & mask;
+    bool pressed = share_pressed(key, p, allowed);
+    if (!same || !allowed) key->pending = false;
+    key->suppress = same ? key->arrows & p->held : 0;
+    if (pressed) {
+        key->pending = true;
+        key->used = false;
+        key->pressed_at = p->stamp;
+    }
+    if (key->pending) {
+        key->suppress |= (p->held & mask) | edge;
+        if (key->suppress) key->used = true;
+        if (cockpit) camera_direction(f, p, edge >> 11);
+    }
+    key->arrows = key->suppress & p->held;
+    if (!key->pending || (p->held & SHARE_BIT)) return false;
+    key->pending = false;
+    return !key->used && p->stamp >= key->pressed_at &&
+           p->stamp - key->pressed_at < p->frequency * 2 / 5;
 }
 
 static DWORD WINAPI tap_f7(void *window)
@@ -495,17 +559,6 @@ static void share_camera(void)
         CloseHandle(key_thread);
     }
     key_thread = CreateThread(NULL, 0, tap_f7, GetForegroundWindow(), 0, NULL);
-}
-
-static const char *authorize(const Observation *o, const Packet *p, const char *bridge,
-                             bool keyboard, const char *(*pads)(void))
-{
-    const char *reason = gate(o);
-    if (reason) return reason;
-    if (bridge) return bridge;
-    if (p->magic != DRIVING_MAGIC) return "diagnostic-only";
-    if (keyboard) return "keyboard-driving";
-    return pads();
 }
 
 static Signals previous;
@@ -893,19 +946,31 @@ static void VISE_CALL tick(void *user, double dt)
     int64_t start = clock_now();
     Observation o = observe();
     Signals s = o.s;
-    Packet p = read_packet(BRIDGE);
+    static Packet previous_sample;
+    Packet p = read_packet(BRIDGE, drive.active ? &previous_sample : NULL);
     const char *bridge = validate(&p, clock_now(), frequency);
     bool allowed = buttons_allowed(&s, &p, bridge);
-    if (!pad_update(&p, allowed, gate(&o) == NULL) && !wheel_pad.failed) {
+    const char *blocked = gate(&o);
+    bool driving_view = blocked == NULL;
+    bool selected = cockpit_selected();
+    if (!selected || (allowed && !fov_enabled(&p))) {
+        fov.failed = false;
+        fov.stock = false;
+        fov.trim = 0;
+    }
+    bool cockpit = driving_view && selected && scalar(FIRST_PERSON_ACTIVE,0,NULL) == 1 &&
+        (fov.anchor || (allowed && fov_enabled(&p)));
+    bool camera_tap = camera_keys(&share, &fov, &p, allowed && s.pause == 0 &&
+        s.playing == 1 && s.visible == 1 && s.gameplay == 1, cockpit);
+    if (!pad_update(&p, allowed, driving_view, share.suppress) && !wheel_pad.failed) {
         wheel_pad.failed = true;
         log_line(VISE_LOG_ERROR, "GTA6Wheel: SDL wheel buttons unavailable, axes unaffected");
     }
     if (allowed && wheel_pad.ready) publish_buttons(host, wheel_pad.sent);
-    bool keyboard = !bridge && p.magic == DRIVING_MAGIC && s.focus == 1 &&
-        (down('A') || down('D') || down('W') || down('S'));
-    const char *blocked = authorize(&o, &p, bridge, keyboard, host_pads);
-    bool walking = allowed && o.valid_frame && on_foot(&s) && !keyboard &&
-        wheel_pad.stick && !host_pads() && wheel_pad.host_open;
+    if (driving_view && !bridge && p.magic == DRIVING_MAGIC) host_pads(true);
+    bool walking = allowed && o.valid_frame && on_foot(&s) && wheel_pad.stick &&
+        !down('A') && !down('D') && !down('W') && !down('S') &&
+        !host_pads(false) && wheel_pad.host_open;
     // Include controller polling time in the same 100 ms freshness budget.
     int64_t now = clock_now();
     bridge = validate(&p, now, frequency);
@@ -917,6 +982,7 @@ static void VISE_CALL tick(void *user, double dt)
     bool new_frame = o.frame != drive.frame;
     const char *prior_timing = drive.timing;
     const char *state = step(&drive, &frame, direct, record);
+    if (drive.active) previous_sample = p;
     bool fresh = allowed && !bridge && o.valid_frame && !strcmp(drive.timing, "ok");
     bool can_look = look_allowed(&o, fresh);
     bool tracking = p.pad_magic == LOOK_MAGIC && can_look;
@@ -934,21 +1000,31 @@ static void VISE_CALL tick(void *user, double dt)
         }
         log_line(VISE_LOG_ERROR, "GTA6Wheel: camera axis unavailable");
     }
-    if (share_pressed(&share, &p, fresh && s.pause == 0 && s.playing == 1 &&
-                      s.visible == 1 && s.gameplay == 1)) share_camera();
+
     if (!pad_walk(&p, s.ped, walking && fresh)) {
         log_line(VISE_LOG_ERROR, "GTA6Wheel: SDL walking unavailable");
     }
     if (walking && fresh) state = wheel_pad.walk_ready ? "on-foot" : "release-pedals-on-foot";
     publish(&drive, start, o.speed);
+    bool interrupted = bridge && (!p.sequence || !strcmp(bridge,"stale-wheel"));
+    bool eligible = cockpit && (interrupted || (allowed && !bridge)) &&
+        scalar(0x46F61F889670BA90ULL,0,NULL) == 0; // IS_AIM_CAM_ACTIVE
+    bool keyboard_chord = cockpit_hotkeys(&fov, &p, eligible && fresh && fov_enabled(&p),
+                                          share.pending && (p.held & SHARE_BIT));
+    if (keyboard_chord) share.used = true;
+    if (camera_tap && fresh && !keyboard_chord) share_camera();
+    fov_update(&fov,&p,s.vehicle,eligible,interrupted,o.speed,
+               new_frame ? (double)frame_interval / frequency : 0,now);
     if (camera_trace_left && new_frame && pose && mouse_look && view.active) {
         --camera_trace_left;
         log_line(VISE_LOG_INFO,
             "GTA6Wheel camera-frame frame=%u qpc=%lld first=%d mps=%.2f targetCd=%d/%d "
-            "yawReadRad=%.6f predictedRad=%.6f pitchRad=%.6f vertical=%d mouse=%d/%d resting=%d",
+            "yawReadRad=%.6f predictedRad=%.6f pitchRad=%.6f vertical=%d mouse=%d/%d resting=%d "
+            "lens=%.4f",
             o.frame, start, view.first, o.speed, p.yaw_cd, p.pitch_cd,
             view.measured, view.predicted_yaw, view.pitch, view.vertical,
-            view.mouse_x, view.mouse_y, view.resting);
+            view.mouse_x, view.mouse_y, view.resting,
+            fov.angle);
     }
     if (!bridge) bridge = "fresh";
     if (last_state && !strcmp(drive.timing, prior_timing) && tick_interval <= frequency / 10 &&
@@ -975,7 +1051,7 @@ static void VISE_CALL tick(void *user, double dt)
         "bridge=%s session=%llx profile=v%u-%08x deg=%u usb=%u ageMs=%.1f axes=%.3f/%.3f/%.3f "
         "sentSteer/Throttle=%.3f/%.3f padId=%u buttons=%06x brakeRoute=%s pedalLT=%.3f "
         "gasRoute=%s pedalRT=%.3f walk=%d/%d tracking=%d look=%d/%d pose=%d targetCd=%d/%d "
-        "first=%d yawReadRad=%.3f yawSentRad=%.3f courseRad=%.3f resting=%d pitchRad=%.3f mouse=%d/%d camera=%s",
+        "first=%d yawReadRad=%.3f yawSentRad=%.3f courseRad=%.3f resting=%d pitchRad=%.3f mouse=%d/%d fov=%.4f camera=%s",
         now, o.frame, state, drive.timing, tick_interval*1000.0/frequency,
         frame_interval*1000.0/frequency, blocked ? blocked : "open",
         s.focus, s.overlay, s.pause, s.loading, s.switching, s.cutscene,
@@ -992,7 +1068,7 @@ static void VISE_CALL tick(void *user, double dt)
         wheel_pad.brake, !drive.active ? "idle" : isnan(drive.last_throttle) ? "R2" : "direct",
         wheel_pad.gas, wheel_pad.walk_x, wheel_pad.walk_y, tracking || pose, wheel_pad.look_x, wheel_pad.look_y,
         pose, p.yaw_cd, p.pitch_cd, view.first, view.measured, view.yaw, course, view.resting,
-        view.pitch, view.mouse_x, view.mouse_y,
+        view.pitch, view.mouse_x, view.mouse_y, fov.angle,
         wheel_pad.sent >> 17 ? "pov" : view.active ? (direct_look ? "head" : mouse_look ? "head-mouse" : "head-stick") :
         (wheel_pad.look_x || wheel_pad.look_y) ? "stick" : "game");
 }
@@ -1042,6 +1118,8 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1 *api, vise_plugin_info_v1 *info)
     pose_status = 0;
     drive = (Drive){0};
     share = (ShareKey){0};
+    fov_init();
+    log_line(VISE_LOG_INFO, "GTA6Wheel: dynamic FOV %s", fov.slot ? "available" : "unsupported host");
     last_state = NULL;
     if (!open_telemetry(TELEMETRY))
         log_line(VISE_LOG_ERROR, "GTA6Wheel S3 telemetry unavailable, input only");
@@ -1054,7 +1132,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1 *api, vise_plugin_info_v1 *info)
         return status == VISE_OK ? VISE_ERR_UNAVAILABLE : status;
     }
     log_line(VISE_LOG_INFO, "GTA6Wheel " VERSION_STRING " ABI=%u.%u SDK=a3437279 game=1.0.2.1 QPC=%lld "
-             "Diagnostics by default. Offline --drive starts with pedals released at any steering angle.",
+             "Diagnostics by default. Offline --drive applies the current wheel and pedal positions immediately.",
              api->abi_major, api->abi_minor, frequency);
     return VISE_OK;
 }
@@ -1063,6 +1141,8 @@ VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1 *api)
 {
     if (api != host || !instance) return;
     api->unregister_tick(api->ctx, handle);
+    stop_cockpit_hotkeys();
+    fov_release(&fov);
     if (key_thread) {
         WaitForSingleObject(key_thread, INFINITE);
         CloseHandle(key_thread);

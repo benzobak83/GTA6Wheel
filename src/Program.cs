@@ -52,7 +52,8 @@ internal static class Program
             if (withForce || args is ["--bridge"] or ["--drive"])
             {
                 var validated = store.Load(current);
-                using var bridge = new DriveBridge(validated, drive: args[0] != "--bridge", buttons: () => wheel.Buttons);
+                var lens = FovProfile.Load(DataDirectory());
+                using var bridge = new DriveBridge(validated, drive: args[0] != "--bridge", buttons: () => wheel.Buttons, fov: () => lens);
                 if (withForce) Console.WriteLine(Localize("FFB Road · заносы, неровности, удары и повреждения."));
                 bool interactive = withForce && !Console.IsInputRedirected && !Console.IsOutputRedirected;
                 int limit = interactive ? ChooseLimit(Prompt) : 0;
