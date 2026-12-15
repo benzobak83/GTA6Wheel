@@ -11,7 +11,7 @@ from tkinter import messagebox, ttk
 from PIL import Image, ImageTk
 
 
-from tracker import PROFILE, OPTIONS, Camera, Controller, calibrated_span, localize, profile
+from tracker import PROFILE, OPTIONS, Camera, Controller, camera_id, cameras, preferred_camera, calibrated_span, localize, profile
 
 
 def save_profile(changes):
@@ -36,7 +36,8 @@ class EyeCalibration:
     # Start at centre, then traverse the perimeter. Store in row-major order.
     order = (4, 0, 1, 2, 5, 8, 7, 6, 3)
 
-    def __init__(self, root, done, gaze=0):
+    def __init__(self, root, done, camera, gaze=0):
+        self.camera_id = camera_id(camera)
         self.done = done
         self.gaze = gaze
         self.window = tk.Toplevel(root)
@@ -130,7 +131,7 @@ class EyeCalibration:
             self.close()
             return
         try:
-            changes = {"eyePoints": self.points}
+            changes = {"eyePoints": self.points, "cameraId": self.camera_id}
             if enable:
                 changes["gaze"] = 4
             save_profile(changes)
@@ -142,8 +143,8 @@ class EyeCalibration:
 
 
 class Setup:
-    def __init__(self, root, camera, calibrate=False):
-        self.root, self.camera = root, camera
+    def __init__(self, root, calibrate=False):
+        self.root, self.camera = root, None
         self.calibration = None
         self.standalone = calibrate
         try:
@@ -152,12 +153,17 @@ class Setup:
             # Keep damaged settings untouched until the user saves a replacement.
             self.settings = {key: opt[0] for key, opt in OPTIONS.items()}
         self.control = Controller(self.settings)
-        root.title("GTA6Wheel  ·  GENERAL WEBCAM")
+        root.title("GTA6Wheel  ·  " + localize("Обзор за рулём"))
         root.resizable(False, False)
         panel = ttk.Frame(root, padding=18)
         panel.pack()
-        ttk.Label(panel, text=localize("Обзор за рулём"), font=("Segoe UI", 16, "bold")).grid(
-            row=0, column=0, sticky="w")
+        toolbar = ttk.Frame(panel)
+        toolbar.grid(row=0, column=0, sticky="w", pady=(0, 8))
+        ttk.Label(toolbar, text=localize("Камера")).pack(side="left")
+        self.selector = ttk.Combobox(toolbar, state="readonly", width=33)
+        self.selector.pack(side="left", padx=8)
+        self.selector.bind("<<ComboboxSelected>>", self.switch)
+        ttk.Button(toolbar, text=localize("Обновить список"), command=self.refresh).pack(side="left")
         self.preview = ttk.Label(panel)
         self.preview.grid(row=1, column=0, padx=(0, 20))
         options = ttk.Frame(panel)
@@ -193,14 +199,47 @@ class Setup:
             row=4, column=0, columnspan=2, sticky="w", pady=12)
         self.save = ttk.Button(panel, text=localize("Сохранить и закрыть"), command=self.finish)
         self.save.grid(row=5, column=1, sticky="e")
-        ttk.Button(panel, text=localize("Калибровать глаза…"), command=self.begin).grid(row=5, column=0, sticky="w")
-        if calibrate:
-            self.begin()
-        self.tick()
+        self.calibrate = ttk.Button(panel, text=localize("Калибровать глаза…"), command=self.begin)
+        self.calibrate.grid(row=5, column=0, sticky="w")
+        self.refresh()
+
+    def disconnect(self):
+        if self.camera is not None:
+            self.camera.close()
+            self.camera = None
+        self.preview.configure(image="")
+        for button in (self.save, self.calibrate, self.center):
+            button.configure(state="disabled")
+
+    def refresh(self):
+        self.disconnect()
+        self.devices = cameras()
+        self.selector.set("")
+        self.selector.configure(values=[f"{i}. {d.name}" for i, d in enumerate(self.devices, 1)])
+        device = preferred_camera(self.devices)
+        if device is None:
+            self.status.configure(text=localize("Выберите камеру.") if self.devices else
+                                  localize("Подключите камеру и обновите список."))
+            return
+        self.selector.current(self.devices.index(device))
+        self.switch()
+
+    def switch(self, event=None):
+        self.disconnect()
+        try:
+            self.camera = Camera(eyes=True, device=self.devices[self.selector.current()])
+            self.control.reset()
+            for button in (self.save, self.calibrate, self.center):
+                button.configure(state="normal")
+            if self.standalone:
+                self.begin()
+        except Exception as error:
+            self.disconnect()
+            self.status.configure(text=str(error))
 
     def begin(self):
         self.root.withdraw()
-        self.calibration = EyeCalibration(self.root, self.calibration_done, self.settings["gaze"])
+        self.calibration = EyeCalibration(self.root, self.calibration_done, self.camera.device, self.settings["gaze"])
 
     def calibration_done(self, saved):
         self.calibration = None
@@ -220,11 +259,18 @@ class Setup:
         self.pitch_gain.configure(state=self.pitch["state"])
 
     def tick(self):
+        if self.camera is None:
+            self.root.after(200, self.tick)
+            return
         try:
             _, rgb, data = self.camera.read()
         except Exception as error:
-            messagebox.showerror("GENERAL WEBCAM", str(error), parent=self.root)
-            self.root.destroy()
+            self.disconnect()
+            if self.calibration is not None:
+                self.standalone = False
+                self.calibration.close()
+            self.status.configure(text=str(error))
+            self.root.after(200, self.tick)
             return
         now = time.monotonic()
         if self.calibration is not None:
@@ -245,7 +291,7 @@ class Setup:
         self.root.after(10, self.tick)
 
     def finish(self):
-        save_profile(self.settings)
+        save_profile({**self.settings, "cameraId": camera_id(self.camera.device)})
         self.root.destroy()
 
 
@@ -253,11 +299,12 @@ def setup(calibrate=False):
     ctypes.windll.user32.SetProcessDPIAware()
     root = tk.Tk()
     root.withdraw()
-    camera = Camera(eyes=True)
+    ui = Setup(root, calibrate)
     try:
-        ui = Setup(root, camera, calibrate)
-        if not calibrate:
+        if ui.calibration is None:
             root.deiconify()
+        ui.tick()
         root.mainloop()
     finally:
-        camera.close()
+        if ui.camera is not None:
+            ui.camera.close()

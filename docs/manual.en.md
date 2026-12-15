@@ -2,13 +2,13 @@
 
 [Русский](manual.ru.md) · [Getting started](../README.md)
 
-GTA6Wheel adds DirectInput wheel and pedal controls to offline story mode. The target setup is Windows x64, GTA VI 1.0.2.1, and Vodka 0.7.0. Open **Start.cmd** and select **English** in the top-right corner to switch the launcher, console, and tracker to English. Select **Русский** to switch back.
+GTA6Wheel adds DirectInput wheel and pedal controls to offline story mode. The target setup is Windows x64, GTA VI 1.0.2.1, and Vodka with VISE. Open **Start.cmd** and select **English** in the top-right corner to switch the launcher, console, and tracker to English. Select **Русский** to switch back.
 
-## Head Look with GENERAL WEBCAM
+## Head Look with a webcam
 
-Use one GENERAL WEBCAM with USB VID 1B3F and PID 2247. **Install tracking** creates the `.tracking` environment and requires Python 3.12 x64 with Tk, the `py` command, and internet access. Sending angles requires a Head Look plugin with POS1 support. Close the game and use **Vodka plugin → Update** to replace an older plugin.
+**Install tracking** creates the `.tracking` environment and requires Python 3.12 x64 with Tk, the `py` command, and internet access. Sending angles requires a Head Look plugin with POS1 support. Close the game and use **Vodka plugin → Update** to replace an older plugin.
 
-1. Mount the camera centrally and take your normal driving position. Click **Set up Head Look…**.
+1. Mount the camera centrally and take your normal driving position. Click **Set up Head Look…**. If you have multiple cameras, choose one above the preview. Click **Refresh list** after connecting a new camera.
 2. Look straight ahead until the tracker finds the center. Turn your head and check the preview angle. Click **Recenter** to set a new center.
 3. Click **Save and close**, select **Enable while driving**, and start wheel input.
 
@@ -124,7 +124,7 @@ $v = 'C:\Games\Vodka'
 ./plugin/install.ps1 -VodkaRoot $v
 ```
 
-The tests use a VISE simulator and separate input and telemetry channels to check failures, command calculation, resets, and .NET interop. The installer checks that `vodka-launcher.exe` is version 0.7.0 and verifies the checksum of the supported `vodka.exe`. The plugin requires VISE ABI 1.5 or a newer 1.x minor version, and checks the version, size, and timestamp of the 1.0.2.1 game image.
+The tests use a VISE simulator and separate input and telemetry channels to check failures, command calculation, resets, and .NET interop. The installer looks for `vodka.exe` and `vise_core.dll` in the chosen folder and creates `plugins` if needed. There is no Vodka version check. Updates and removal verify the installed plugin checksum. The plugin requires VISE ABI 1.5 or a newer 1.x minor version, and checks the version, size, and timestamp of the 1.0.2.1 game image.
 
 The installer manages `plugins\GTA6Wheel.asi` and `plugins\GTA6Wheel.asi.sha256`. It can update an existing verified installation. Close the game and use Vodka to disable the plugin, or remove it with the following command.
 

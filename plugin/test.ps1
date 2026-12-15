@@ -1,6 +1,7 @@
 $ErrorActionPreference = 'Stop'
 & "$PSScriptRoot\build.ps1" -Tests
 $bin = Join-Path $PSScriptRoot 'bin'
+& "$PSScriptRoot\test-install.ps1"
 $reader = Join-Path $bin 'test.exe'
 $log = Join-Path $bin ([Guid]::NewGuid().ToString())
 $null = New-Item -ItemType Directory -Path $log

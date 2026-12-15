@@ -2,6 +2,11 @@
 
 [Русская версия](CHANGELOG.ru.md)
 
+## 0.11.2-preview
+
+- Choose a webcam in **Set up Head Look…**. A single camera opens automatically. The app remembers your selection.
+- Click **Install** and select the folder containing `vodka.exe`. The installer checks for VISE, creates `plugins` if needed and accepts different Vodka builds.
+
 ## 0.11.1-preview
 
 - Choose horizontal-only eye assist independently of head pitch. The launcher remembers the Vodka folder for plugin updates and removal.

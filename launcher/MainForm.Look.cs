@@ -89,7 +89,7 @@ internal sealed partial class MainForm
             cameraStatus.Text = Localize("Калибровка глаз по 9 точкам");
             await Webcam.Setup(calibrateEyes: true);
         });
-        return Section(Localize("Обзор по положению головы  ·  GENERAL WEBCAM"),
+        return Section(Localize("Обзор по положению головы"),
             Row(setupLook, calibrateEyes, editLook), useLook, cameraStatus, lookFields);
     }
 
@@ -178,7 +178,7 @@ internal sealed partial class MainForm
         catch (OperationCanceledException) { status.Text = Localize("Установка модуля отменена."); }
         catch (Exception ex) when (IsDeviceError(ex))
         {
-            MessageBox.Show(this, ErrorMessage(ex), "GENERAL WEBCAM", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, ErrorMessage(ex), Localize("Камера"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         finally { installingLook = null; }
     }

@@ -1,120 +1,91 @@
 ﻿# GTA6Wheel — Steering Wheel & Force Feedback for GTA VI
 
-[Русский](README.ru.md)
+[Русский](README.ru.md) · **[Download for Windows x64](https://github.com/benzobak83/GTA6Wheel/releases)**
 
-Drive in offline GTA VI story mode with a **DirectInput** wheel and pedals. Use analog throttle and brake, feel the road through force feedback, and look around from the driver's seat with an optional webcam.
+**Drive in GTA VI with a wheel and pedals.** Ease away from traffic lights, brake gently and feel the wheel react as the tires slide. With a compatible webcam, you can look into a turn just by turning your head.
 
-**[Download for Windows x64](https://github.com/benzobak83/GTA6Wheel/releases/download/v0.11.1-preview/GTA6Wheel-0.11.1-preview-win-x64.zip)** · [Release and SHA-256](https://github.com/benzobak83/GTA6Wheel/releases/tag/v0.11.1-preview)
+A DirectInput wheel and pedals are enough for your first drive. You can even pair your wheel with USB pedals from another brand. Button mapping and camera setup can wait.
 
-[Getting started](#getting-started) · [Controls](#controls) · [FFB Road](#ffb-road) · [Head Look](#head-look) · [Troubleshooting](#troubleshooting)
+## Your first drive
 
-## Will my wheel work?
+You’ll need **Windows x64**, **GTA VI 1.0.2.1** and **Vodka with [VISE](https://github.com/letilav0/VISE/releases)**.
 
-Install your manufacturer's driver and open **Win + R → joy.cpl**. Check that the wheel, throttle, and brake move three separate indicators. GTA6Wheel supports standard DirectInput axes and wheel rotation from 40° to 2160°.
+1. Close the game and connect your wheel and pedals. Extract `GTA6Wheel-0.11.2-preview-win-x64.zip` into its own folder and open **Start.cmd**.
+2. Click **Calibrate**, follow the prompts and click **Save**.
+3. Under **Vodka plugin**, click **Install** and select the folder containing `vodka.exe`.
+4. Click **Start driving** and leave the window open. Launch offline story mode through Vodka.
 
-| Hardware | Device selection |
-| --- | --- |
-| One wheel base | Leave the wheel on **Auto-detect**. |
-| Pedals plugged into the wheel | Auto-detection uses base pedals when it finds no separate USB pedals. Select **Through wheel** to force this mode. |
-| Separate USB pedals | You can mix brands. Both throttle and brake must be on the same pedal device. |
-| Multiple devices or an unnamed base | Open **Devices…**, select your wheel and pedals, and click **Save**. |
+Once you’re in the driver’s seat, **release both pedals fully**, then gently press the throttle.
 
-A T300RS with USB pedals was checked for discovery, axis readings, and profile loading. Tests cover example device names for the Logitech G29/G920/G923, Thrustmaster T150/T248, MOZA, Fanatec, Simagic, and Simucube. Individual models and FFB direction still require hardware testing.
+**Next time**, open **Start.cmd → Start driving** and launch the game. Your calibration is saved.
 
-## Getting started
+## Make it yours
 
-You need **Windows x64**, **GTA VI 1.0.2.1**, and **Vodka 0.7.0** with VISE (ABI 1.5 or later in the 1.x series). Install the game and Vodka separately. Python and the webcam are optional for driving.
+<details>
+<summary><strong>Select and calibrate your wheel and pedals</strong></summary>
 
-1. Download `GTA6Wheel-0.11.1-preview-win-x64.zip` from **Releases → Assets** and extract the whole archive. It includes the launcher, plugin, and .NET runtime.
-2. Connect your wheel and pedals, check the full steering angle in the driver panel, and close that panel. Open **Start.cmd**. In builds with language support, click **English** in the top-right corner. Click **Check wheel** to check the devices.
-3. Click **Calibrate**, enter the full wheel angle from the driver, and click **Next**. Click **Capture sample** in each position below, then **Save**.
+- Open **Devices…** to select a wheel and pedals manually. For pedals plugged into the wheel base, choose **Through wheel**. Throttle and brake must be on the same device.
+- Enter the rotation range from 40° to 2160°. Click **Capture sample** in each position. Start with the wheel centered, then turn all the way left and right with the pedals released. Center the wheel again and fully press the throttle and brake one at a time.
+- Recalibrate after changing the steering range or pedal connection.
 
-   | Sample | Wheel | Pedals |
-   | --- | --- | --- |
-   | 1 | Centered | All released |
-   | 2 | Left stop | All released |
-   | 3 | Right stop | All released |
-   | 4 | Centered | Only throttle fully pressed |
-   | 5 | Centered | Only brake fully pressed |
+A Thrustmaster T300RS with USB pedals was checked for discovery, axis readings and profile loading. Tests for Logitech G29/G920/G923, Thrustmaster T150/T248, MOZA, Fanatec, Simagic and Simucube cover name recognition only.
 
-4. The T300RS has a standard layout. On other wheels, open **Buttons and FFB…**, select each action, press its wheel button, and save. You can drive with just the wheel and pedals.
-5. Close the game. In **Vodka plugin**, click **Choose folder…**, select the directory containing `vodka-launcher.exe`, then click **Install**. The installer checks the Vodka build and copies the plugin to `plugins`.
-6. FFB Road defaults to 75%. For the first check on a new wheel base, set **Strength** to **1%** or clear **FFB Road**. Click **Start driving**, leave the launcher open, and enter offline story mode through Vodka.
-7. Get into the driver's seat and wait for the entry animation to finish. Release the pedals, WASD, the left stick, and the triggers. Press the throttle lightly, then check steering and braking.
+</details>
 
-For the next drive, open **Start.cmd**, click **Start driving**, and enter story mode. Each wheel and pedal setup has a separate calibration saved between runs.
+<details>
+<summary><strong>Assign buttons and use the phone</strong></summary>
 
-## Controls
+Open **Buttons and FFB…**, choose an action and press a wheel button. Click **Save**. The T300RS comes with a default layout.
 
-The launcher reads the wheel, pedals, and buttons. The plugin sends input to the game and returns vehicle motion data for force feedback. The table shows the default T300RS controls. On other models, use the actions you assigned. The first POV hat works automatically. If your wheel has four direction buttons, bind them individually.
-
-| Action | T300RS control |
+| Action | T300RS |
 | --- | --- |
 | Enter or exit a vehicle | △ |
 | Toggle first-person view | Share |
-| Look around manually | D-pad while driving, PS + D-pad on foot |
-| Use the phone and other D-pad functions | PS + D-pad while driving, D-pad on foot |
+| Look around | D-pad while driving, PS + D-pad on foot |
+| Use the phone | PS + D-pad while driving, D-pad on foot |
 | Recenter Head Look | Look straight ahead and hold PS for about 0.75 s |
-| Turn off active FFB while keeping wheel input | F9 in the game |
-| Restore FFB after F9 | **Enable FFB** in the launcher |
-| Stop wheel input and the tracker | **Stop** |
 
-Assigning a button again moves it to the new action. **Unbind** clears a binding. **Reset** restores the initial bindings and FFB direction. Click **Save** to apply changes.
+Release both pedals after leaving the vehicle. On foot, throttle moves you forward, brake moves you backward and the wheel steers your direction of movement.
 
-On foot, release both pedals after leaving the vehicle. Throttle moves you forward, brake moves you backward, and the wheel steers your direction of movement.
+</details>
 
-## FFB Road
+<details>
+<summary><strong>Adjust force feedback and switch it off with F9</strong></summary>
 
-Force feedback requires the X steering axis and driver support for ConstantForce. If that support is unavailable, the launcher continues sending wheel and pedal input. The overall limit is 75% by default and can be set from 1% to 100%.
+With the car stationary and strength at **1%**, turn the wheel slightly. If it pulls away from center, press **F9** and stop wheel input. Under **Buttons and FFB…**, toggle **Invert FFB force**, save and repeat the test at 1%.
 
-For the first test, set **1%** and turn the wheel slightly while the vehicle is stationary. If the wheel pulls away from center, press **F9** and stop. In **Buttons and FFB…**, toggle **Invert FFB force**, save, and test again at low strength. FFB direction is saved per wheel base.
+**F9** turns off force feedback while keeping wheel input active. Click **Enable FFB** to restore it. Adjust centering, damping, low forces, slide, vibration and impacts separately by clicking each effect button to change its strength in 25% steps.
 
-While driving, each effect button cycles through 100% → 75% → 50% → 25% → 0% → 100%. The overall limit applies at every setting.
+Force feedback requires the X steering axis and driver support for ConstantForce. Other setups can still use the wheel and pedals without force feedback.
 
-| Effect | What it adjusts |
-| --- | --- |
-| Centering | Force pulling the wheel toward center |
-| Damping | Resistance when turning the wheel quickly |
-| Low forces | Strength of small force changes |
-| Slide | Force changes when the tires slide |
-| Vibration | Wheel vibration |
-| Impacts | Sharp jolts |
+</details>
 
-## Head Look
+<details>
+<summary><strong>Look around by turning your head</strong></summary>
 
-The tracker expects one **GENERAL WEBCAM** with USB ID `1B3F:2247`. In Device Manager, open your camera's **Properties → Details → Hardware Ids** and look for `VID_1B3F` and `PID_2247`. Installation requires Python 3.12 x64 with Tk, the `py` command, and internet access.
+This optional feature needs a webcam, Python 3.12 x64 with Tk and the `py` command, and internet access during setup.
 
-1. Mount the camera centered above or below the screen. Sit in your driving position with your face well lit.
-2. Under **Head Look**, click **Install tracking** if needed, then **Set up Head Look…**.
-3. Look straight ahead while the tracker finds the center. Turn your head to check the preview. Click **Recenter** to set a new center, then **Save and close**.
-4. Select **Enable while driving** and click **Start driving**. The camera starts disabled each time you open the launcher.
+1. Mount the camera centrally above or below the screen. Under **Head Look**, click **Install tracking**, then **Set up Head Look…**.
+2. If you have multiple cameras, select one from the list. Look straight ahead while the tracker finds the center. Turn your head to check the preview and click **Save and close**.
+3. Select **Enable while driving** and click **Start driving**. The camera starts disabled each time you open the launcher.
 
-The camera follows your head while you're in the driver's seat. Hold PS for about 0.75 seconds while looking straight ahead to recenter. The D-pad takes priority for manual look. On foot, use the manual camera controls.
+Head Look works from the driver’s seat. Frames are processed locally and never recorded. The webcam stays active while paused. Click **Stop** to turn it off.
 
-Head Look defaults to 300% yaw gain and 18% pitch gain. Horizontal and vertical limits are 110° and 33°, with a 2° dead zone and 81 ms smoothing. Eye assist is off by default.
-
-Frames are processed locally and are never recorded. The tracker stops moving the camera in menus, while paused, and whenever the game loses focus. The webcam stays active until you click **Stop**.
+</details>
 
 ## Troubleshooting
 
-- **Wheel missing.** Use **Devices… → Refresh list**. Select the wheel manually if listed. Otherwise check the driver, USB connection, and PC mode in `joy.cpl`.
-- **Different wheel or pedals.** Use **Auto-detect** or select the new hardware. Restart wheel input after reconnecting USB.
-- **Calibration fails.** For a shared-axis error, enable separate pedal axes in the driver. Move only the requested control in each sample. Recalibrate after changing the steering range or pedal connection.
-- **Plugin installation fails.** Close the game and choose the folder containing `vodka-launcher.exe`, `vodka.exe`, `vise_core.dll`, and `plugins`. The installer verifies the Vodka version and checksum.
-- **Vehicle ignores wheel input.** Check that Vodka enabled the plugin from the same GTA6Wheel build. After pausing or Alt+Tab, return to the game and release the pedals, WASD, the left stick, and the triggers.
-- **Tracking installation fails.** Check `py -3.12 --version` and write permissions for the application folder. Dependencies are installed under `.tracking`.
-- **Head movement has no effect.** Check **Enable while driving**, sit in the driver's seat, and read the status under **Head Look**. Verify that the matching plugin is installed.
-- **Face tracking drops.** Close other apps using the camera and check its USB ID and lighting.
+- **Wheel missing?** Open **Devices… → Refresh list** and select it manually. If it’s missing there too, check the driver, USB connection and PC mode in `joy.cpl`.
+- **Plugin won’t install?** Close the game and check that the selected folder contains both `vodka.exe` and `vise_core.dll`. The plugin needs VISE ABI 1.5 or later in the 1.x series.
+- **Car won’t move?** Check that Vodka has the GTA6Wheel plugin enabled. After pausing or using Alt+Tab, return to the game and release the pedals, WASD, left stick and triggers.
 
 ## Updates and removal
 
-Close the game. To update, extract the new archive into its own folder, open **Start.cmd**, and choose **Update** under **Vodka plugin**. Install tracking in the new folder if you use it. To uninstall, use **Remove** under **Vodka plugin**, close GTA6Wheel, and delete its folder.
+Close the game. To update, extract the new archive into its own folder, open **Start.cmd** and select **Update** under **Vodka plugin**. Install tracking in the new folder if you use it.
 
-`%LOCALAPPDATA%\GTA6Wheel` contains calibration (`profiles` and the legacy `profile.json`), device selection (`devices.json`), button and FFB direction settings (`wheels`), Head Look settings (`look-pose-v1.json`), legacy gaze settings (`look-v1.json`), the language choice (`language.txt`), and logs. Keep this folder to reuse your settings.
+To uninstall, click **Remove** in the same section, close GTA6Wheel and delete its folder. Your calibration and settings remain in `%LOCALAPPDATA%\GTA6Wheel`.
 
-## License
-
-GTA6Wheel is an independent project under the [MIT license](LICENSE). See the [third-party notices](THIRD-PARTY-NOTICES.md) and [changelog](CHANGELOG.md).
+[Changelog](CHANGELOG.md) · [MIT license](LICENSE) · [Third-party notices](THIRD-PARTY-NOTICES.md)
 
 <!-- source-build -->
 

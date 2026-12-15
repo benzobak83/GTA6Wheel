@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from types import SimpleNamespace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -115,7 +116,16 @@ class TrackingTests(unittest.TestCase):
         import tkinter as tk
         import setup_ui
 
+        devices = []
+
         class FakeCamera:
+            def __init__(self, eyes, device):
+                self.device = device
+                self.closed = False
+
+            def close(self):
+                self.closed = True
+
             def read(self):
                 return 1, np.zeros((480, 640, 3), dtype=np.uint8), np.zeros(2)
 
@@ -124,7 +134,27 @@ class TrackingTests(unittest.TestCase):
             with patch.object(tracker, "PROFILE", path), patch.object(setup_ui, "PROFILE", path):
                 root = tk.Tk()
                 root.withdraw()
-                window = setup_ui.Setup(root, FakeCamera())
+                with patch.object(setup_ui, "cameras", return_value=devices), patch.object(setup_ui, "Camera", FakeCamera):
+                    window = setup_ui.Setup(root)
+                    self.assertIsNone(window.camera)
+                    devices.append(SimpleNamespace(name="Webcam", path="a", index=0))
+                    window.refresh()
+                    first = window.camera
+                    self.assertIs(first.device, devices[0])
+                    devices.append(SimpleNamespace(name="Webcam", path="b", index=1))
+                    window.refresh()
+                    self.assertTrue(first.closed)
+                    self.assertIsNone(window.camera)
+                    window.selector.current(0)
+                    with patch.object(setup_ui, "Camera", side_effect=RuntimeError("busy")):
+                        window.switch()
+                    self.assertIsNone(window.camera)
+                    self.assertEqual(window.status["text"], "busy")
+                    self.assertTrue(window.save.instate(["disabled"]))
+                    window.selector.current(1)
+                    window.switch()
+                    window.tick()
+                    self.assertIs(window.camera.device, devices[1])
                 self.assertEqual(str(window.pitch["state"]), "normal")
                 window.horizontal.set(1)
                 window.toggle_horizontal()
@@ -133,6 +163,15 @@ class TrackingTests(unittest.TestCase):
                 window.toggle_horizontal()
                 self.assertEqual(str(window.pitch["state"]), "normal")
                 window.finish()
+                devices[0].index, devices[1].index = 1, 0
+                with patch.object(tracker, "cameras", return_value=devices[::-1]), \
+                     patch.object(tracker.cv2, "VideoCapture") as capture, \
+                     patch.object(tracker.mp.solutions.face_mesh, "FaceMesh"):
+                    camera = tracker.Camera()
+                    capture.assert_called_once_with(0, tracker.cv2.CAP_DSHOW)
+                    camera.close()
+                self.assertIs(tracker.preferred_camera(devices[::-1]), devices[1])
+                self.assertIsNone(tracker.preferred_camera(devices[:1]))
                 self.assertEqual(tracker.profile()["horizontal"], 0)
                 import json
                 old = json.loads(path.read_text())

@@ -4,7 +4,20 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = (Get-Item -LiteralPath $VodkaRoot).FullName
-$plugins = Get-Item -LiteralPath (Join-Path $root 'plugins')
+$pluginsPath = Join-Path $root 'plugins'
+if (!$Remove) {
+    if (!(Test-Path -LiteralPath (Join-Path $root 'vodka.exe') -PathType Leaf)) {
+        throw 'Missing vodka.exe'
+    }
+    if (!(Test-Path -LiteralPath (Join-Path $root 'vise_core.dll') -PathType Leaf)) {
+        throw 'Missing vise_core.dll'
+    }
+    if (!(Test-Path -LiteralPath $pluginsPath)) {
+        if (Get-Process -Name vodka -ErrorAction SilentlyContinue) { throw 'Close the game first' }
+        $null = [IO.Directory]::CreateDirectory($pluginsPath)
+    }
+}
+$plugins = Get-Item -LiteralPath $pluginsPath
 if (!$plugins.PSIsContainer -or ($plugins.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
     throw 'Expected a local plugins directory'
 }
@@ -48,13 +61,6 @@ if ($matchesOnDisk.Count) {
     }
 }
 if (Get-Process -Name vodka -ErrorAction SilentlyContinue) { throw 'Close the game first' }
-$launcher = Get-Item -LiteralPath (Join-Path $root 'vodka-launcher.exe')
-if ($launcher.VersionInfo.ProductVersion -ne '0.7.0' -or
-    (Get-FileHash -LiteralPath (Join-Path $root 'vodka.exe')).Hash -ne
-    'F2B06D8BCC588EC130666E1B19244B726EBD2D172A4820AAA7F4288450E1C41D' -or
-    !(Test-Path -LiteralPath (Join-Path $root 'vise_core.dll') -PathType Leaf)) {
-    throw 'Expected the verified Vodka 0.7.0 build with VISE'
-}
 $bytes = [Text.Encoding]::ASCII.GetBytes("GTA6Wheel S2 $hash")
 if ($matchesOnDisk.Count) {
     $stage = "$path.$([Guid]::NewGuid()).tmp"

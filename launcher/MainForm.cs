@@ -424,7 +424,7 @@ internal sealed partial class MainForm : Form
     }
 
     private static bool IsVodka(string path) => Path.IsPathFullyQualified(path)
-        && File.Exists(Path.Combine(path, "vodka-launcher.exe")) && Directory.Exists(Path.Combine(path, "plugins"));
+        && File.Exists(Path.Combine(path, "vodka.exe"));
 
     private static string FileHash(string path)
     {
@@ -445,7 +445,7 @@ internal sealed partial class MainForm : Form
             chooseVodka.Text = valid ? Localize("Сменить папку…") : Localize("Выбрать папку…");
             if (!valid)
             {
-                pluginState.Text = vodkaRoot.Length == 0 ? Localize("Выберите папку Vodka один раз.") : Localize("Папка Vodka не найдена. Выберите другую.");
+                pluginState.Text = vodkaRoot.Length == 0 ? Localize("Нажмите «Установить» и выберите папку с vodka.exe.") : Localize("Папка Vodka не найдена. Выберите другую.");
                 install.Enabled = !busy;
                 return;
             }
@@ -483,14 +483,14 @@ internal sealed partial class MainForm : Form
         using var folder = new FolderBrowserDialog
         {
             SelectedPath = Directory.Exists(vodkaRoot) ? vodkaRoot : "",
-            Description = Localize("Выберите папку Vodka, где находится vodka-launcher.exe"),
+            Description = Localize("Выберите папку Vodka, где находится vodka.exe"),
             UseDescriptionForTitle = true,
             ShowNewFolderButton = false
         };
         if (folder.ShowDialog(this) != DialogResult.OK) return false;
         if (!IsVodka(folder.SelectedPath))
         {
-            MessageBox.Show(this, Localize("Выберите папку с vodka-launcher.exe и каталогом plugins."));
+            MessageBox.Show(this, Localize("Выберите папку с файлом vodka.exe."));
             return false;
         }
         try
@@ -533,7 +533,7 @@ internal sealed partial class MainForm : Form
         if (process.ExitCode != 0)
         {
             status.Text = errors.Result.Contains("Close the game first") ? Localize("Закройте игру и повторите действие.")
-                : errors.Result.Contains("Expected the verified") ? Localize("Для установки нужна Vodka 0.7.0 с VISE.")
+                : errors.Result.Contains("Missing vise_core.dll") ? Localize("Установите VISE в папку Vodka и повторите установку плагина.")
                 : Localize("Не удалось изменить плагин. Проверьте папку Vodka и права доступа к plugins.");
             MessageBox.Show(this, status.Text, Localize("Плагин Vodka"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;

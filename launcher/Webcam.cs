@@ -50,7 +50,7 @@ internal sealed class Webcam : IDisposable
     internal readonly LookInput Input = new();
     private static string Active => Localize("Обзор по положению головы активен");
     private static string WaitingForTelemetry => Localize("Лицо видно. Ожидаю данные от игры. Зайдите в одиночный сюжет.");
-    private volatile string state = Localize("Подключение GENERAL WEBCAM…");
+    private volatile string state = Localize("Подключение камеры…");
     private long received;
 
     private static Process Start(bool setup, bool calibrateEyes = false)

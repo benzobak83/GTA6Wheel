@@ -1,4 +1,4 @@
-"""GENERAL WEBCAM -> head orientation. No frame storage."""
+"""Webcam -> head orientation. No frame storage."""
 import ctypes
 import json
 import math
@@ -217,26 +217,50 @@ class Controller:
         return tuple(np.rint(self.filtered * 100).astype(int))
 
 
+def cameras():
+    return list(enumerate_cameras(cv2.CAP_DSHOW))
+
+
+def camera_id(device):
+    # DirectShow indices may change when another camera is unplugged.
+    return device.path or f"{device.name}:{device.index}"
+
+
+def preferred_camera(devices):
+    try:
+        saved = json.loads(PROFILE.read_text(encoding="utf-8")).get("cameraId")
+    except (OSError, ValueError, AttributeError):
+        saved = None
+    if saved:
+        return next((d for d in devices if camera_id(d) == saved), None)
+    return devices[0] if len(devices) == 1 else None
+
+
 class Camera:
-    def __init__(self, eyes=False):
-        devices = [d for d in enumerate_cameras(cv2.CAP_DSHOW)
-                   if d.name.strip().upper() == "GENERAL WEBCAM" and (d.vid, d.pid) == (0x1b3f, 0x2247)]
-        if len(devices) != 1:
-            raise RuntimeError(localize("Подключите одну GENERAL WEBCAM (1B3F:2247)."))
-        self.cap = cv2.VideoCapture(devices[0].index, cv2.CAP_DSHOW)
-        if not self.cap.isOpened():
-            raise RuntimeError(localize("Камера занята или недоступна. Проверьте доступ в Windows."))
-        self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
-        self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
-        self.mesh = mp.solutions.face_mesh.FaceMesh(max_num_faces=1, refine_landmarks=eyes,
-                                                   min_detection_confidence=.6, min_tracking_confidence=.6)
+    def __init__(self, eyes=False, device=None):
+        if device is None:
+            device = preferred_camera(cameras())
+        if device is None:
+            raise RuntimeError(localize("Выберите камеру в настройках обзора."))
+        self.device = device
+        self.cap = cv2.VideoCapture(device.index, cv2.CAP_DSHOW)
+        try:
+            if not self.cap.isOpened():
+                raise RuntimeError(localize("Камера занята или недоступна. Проверьте доступ в Windows."))
+            self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
+            self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+            self.mesh = mp.solutions.face_mesh.FaceMesh(max_num_faces=1, refine_landmarks=eyes,
+                                                       min_detection_confidence=.6, min_tracking_confidence=.6)
+        except Exception:
+            self.cap.release()
+            raise
 
     def read(self):
         ok, image = self.cap.read()
         stamp = ctypes.c_longlong()
         ctypes.windll.kernel32.QueryPerformanceCounter(ctypes.byref(stamp))
         if not ok:
-            raise RuntimeError(localize("Не удалось получить кадр GENERAL WEBCAM."))
+            raise RuntimeError(localize("Не удалось получить кадр с камеры."))
         rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
         faces = self.mesh.process(rgb).multi_face_landmarks
         data = features(faces[0], image.shape[1], image.shape[0]) if faces else None
@@ -281,7 +305,7 @@ def main():
         try:
             for _ in range(10):
                 stamp, frame, _ = camera.read()
-            print("GENERAL WEBCAM", frame.shape, stamp)
+            print(camera.device.name, frame.shape, stamp)
         finally:
             camera.close()
         return
