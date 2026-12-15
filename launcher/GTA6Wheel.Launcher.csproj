@@ -7,7 +7,7 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Version>0.11.2</Version>
+    <Version>0.12.0</Version>
     <Product>GTA6Wheel</Product>
   </PropertyGroup>
   <ItemGroup>

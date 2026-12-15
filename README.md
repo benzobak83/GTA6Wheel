@@ -10,7 +10,7 @@ A DirectInput wheel and pedals are enough for your first drive. You can even pai
 
 You’ll need **Windows x64**, **GTA VI 1.0.2.1** and **Vodka with [VISE](https://github.com/letilav0/VISE/releases)**.
 
-1. Close the game and connect your wheel and pedals. Extract `GTA6Wheel-0.11.2-preview-win-x64.zip` into its own folder and open **Start.cmd**.
+1. Close the game and connect your wheel and pedals. Extract `GTA6Wheel-0.12.0-preview-win-x64.zip` into its own folder and open **Start.cmd**.
 2. Click **Calibrate**, follow the prompts and click **Save**.
 3. Under **Vodka plugin**, click **Install** and select the folder containing `vodka.exe`.
 4. Click **Start driving** and leave the window open. Launch offline story mode through Vodka.

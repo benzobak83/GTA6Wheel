@@ -2,6 +2,12 @@
 
 [Русская версия](CHANGELOG.ru.md)
 
+## 0.12.0-preview
+
+- Native cockpit FOV now widens smoothly from 90° to 110° between 20 and 160 km/h. Adjust the angles, speeds and smoothing (default 350 ms) in the launcher. Dynamic FOV requires the verified Vodka 0.7.3 build with VISE. VIper is unnecessary.
+- Tap **Share** or press **F7** to change views. Hold **Share** and use the D-pad or press **Ctrl + arrows** to adjust the view. ↑/↓ change the angle by 2°, ← restores Vodka’s setting and → restores your profile.
+- **Release both pedals before entering the vehicle or returning to the game.** Steering and held pedals take effect as soon as fresh input arrives, including after a pause or Alt+Tab.
+
 ## 0.11.2-preview
 
 - Choose a webcam in **Set up Head Look…**. A single camera opens automatically. The app remembers your selection.
