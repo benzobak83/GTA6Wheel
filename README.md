@@ -89,13 +89,4 @@ To uninstall, click **Remove** in the same section, close GTA6Wheel and delete i
 
 <!-- source-build -->
 
-## Build from source
-
-On Windows x64, install the .NET 8 SDK and Zig 0.15.2. Add Zig to PATH or set `ZIG_EXE` to the full path of `zig.exe`. Run these commands in PowerShell from the repository root.
-
-```powershell
-./plugin/build.ps1
-./Start.cmd
-```
-
-[Detailed manual](docs/manual.en.md) · [Development and release packaging](CONTRIBUTING.md)
+[Detailed manual](docs/manual.en.md)

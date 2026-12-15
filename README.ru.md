@@ -89,13 +89,4 @@
 
 <!-- source-build -->
 
-## Для разработчиков
-
-На Windows x64 установите .NET SDK 8 и Zig 0.15.2. Добавьте Zig в PATH или задайте полный путь к `zig.exe` в переменной `ZIG_EXE`. Из корня репозитория выполните в PowerShell
-
-```powershell
-./plugin/build.ps1
-./Start.cmd
-```
-
-[Подробное руководство и раскладка кнопок](docs/manual.ru.md) · [Тесты и сборка релизного архива](CONTRIBUTING.ru.md)
+[Подробное руководство и раскладка кнопок](docs/manual.ru.md)
