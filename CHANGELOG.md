@@ -2,6 +2,10 @@
 
 [Русская версия](CHANGELOG.ru.md)
 
+## 0.12.1-preview
+
+- Dynamic cockpit FOV now detects compatible camera code at startup, even when Vodka updates move the camera settings. If detection fails, Vodka keeps its default FOV.
+
 ## 0.12.0-preview
 
 - Native cockpit FOV now widens smoothly from 90° to 110° between 20 and 160 km/h. Adjust the angles, speeds and smoothing (default 350 ms) in the launcher. Dynamic FOV requires the verified Vodka 0.7.3 build with VISE. VIper is unnecessary.

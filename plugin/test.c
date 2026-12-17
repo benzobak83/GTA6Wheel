@@ -1085,7 +1085,6 @@ int main(int argc, char **argv)
     if (argc == 3 && !strcmp(argv[1], "--fov-host")) {
         wchar_t path[MAX_PATH];
         CHECK(MultiByteToWideChar(CP_ACP, 0, argv[2], -1, path, MAX_PATH));
-        CHECK(fov_build(path));
         HMODULE image = LoadLibraryExW(path, NULL, DONT_RESOLVE_DLL_REFERENCES);
         Fov lens={0};
         CHECK(image && lens_bind(&lens,(BYTE *)image));
@@ -1093,6 +1092,8 @@ int main(int argc, char **argv)
         char original=*lens.degrees;
         fov_update(&lens,&profile,(Entity){1,2},true,false,35,1./30,1);
         CHECK(lens.anchor && !lens.failed && *lens.reference!=lens_bits(LENS_DEFAULT));
+        Fov changed={0};
+        CHECK(!lens_bind(&changed,(BYTE *)image) && !changed.slot);
         fov_release(&lens);
         CHECK(*lens.reference==lens_bits(LENS_DEFAULT) && *lens.degrees==original);
         FreeLibrary(image);
@@ -1371,6 +1372,8 @@ int main(int argc, char **argv)
     drive_test();
     button_event_test();
     share_test();
+    Fov unsupported={0};
+    CHECK(!lens_bind(&unsupported,(BYTE *)GetModuleHandleW(NULL)) && !unsupported.slot);
     fov_test();
     pose_test();
     activation_test();

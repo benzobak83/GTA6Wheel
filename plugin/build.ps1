@@ -17,7 +17,7 @@ if (!$zig) {
 if (!(Test-Path -LiteralPath $zig)) { throw 'Set ZIG_EXE to the path of zig.exe (tested 0.15.2)' }
 Push-Location -LiteralPath $bin
 try {
-    $cc = @('cc','-target','x86_64-windows-gnu','-std=c11','-Wall','-Wextra','-Werror','-I.','-luser32','-lbcrypt')
+    $cc = @('cc','-target','x86_64-windows-gnu','-std=c11','-Wall','-Wextra','-Werror','-I.','-luser32')
     & $zig @cc -O2 -shared ../wheel.c ../drive.c -o GTA6Wheel.dll
     if ($LASTEXITCODE) { throw 'ASI build failed' }
     Copy-Item -LiteralPath GTA6Wheel.dll -Destination GTA6Wheel.asi -Force

@@ -99,6 +99,6 @@ internal sealed partial class MainForm
         };
         reset.Click += (_, _) => Fill(new());
         Summary();
-        return Section(Localize("Вид из салона  ·  Vodka 0.7.3"), Row(enabled, summary, edit), stockHelp, fields);
+        return Section(Localize("Вид из салона"), Row(enabled, summary, edit), stockHelp, fields);
     }
 }

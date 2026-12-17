@@ -10,7 +10,7 @@ A DirectInput wheel and pedals are enough for your first drive. You can even pai
 
 You’ll need **Windows x64**, **GTA VI 1.0.2.1** and **Vodka with [VISE](https://github.com/letilav0/VISE/releases)**.
 
-1. Close the game and connect your wheel and pedals. Extract `GTA6Wheel-0.12.0-preview-win-x64.zip` into its own folder and open **Start.cmd**.
+1. Close the game and connect your wheel and pedals. Extract `GTA6Wheel-0.12.1-preview-win-x64.zip` into its own folder and open **Start.cmd**.
 2. Click **Calibrate**, follow the prompts and click **Save**.
 3. Under **Vodka plugin**, click **Install** and select the folder containing `vodka.exe`.
 4. Click **Start driving** and leave the window open. Launch offline story mode through Vodka.
@@ -52,7 +52,7 @@ Release both pedals after leaving the vehicle. On foot, throttle moves you forwa
 <details>
 <summary><strong>Smooth cockpit FOV</strong></summary>
 
-Dynamic FOV requires the verified build of Vodka 0.7.3. Tap **Share** (under 0.4 s) or press **F7** for first person. GTA6Wheel adjusts the native lens. The game controls seating position, clipping and steering wheel placement.
+Dynamic FOV activates when GTA6Wheel detects compatible camera code in Vodka. Tap **Share** (under 0.4 s) or press **F7** for first person. GTA6Wheel adjusts the native lens. The game controls seating position, clipping and steering wheel placement.
 
 Use **Cockpit view → Dynamic FOV → Configure…** to adjust horizontal angles at 16:9. By default the view widens smoothly from 90° to 110° between 20 and 160 km/h. Increase smoothing (default 350 ms) for slower changes. **Apply** saves `%LOCALAPPDATA%\GTA6Wheel\fov-native.json` and updates the running bridge.
 

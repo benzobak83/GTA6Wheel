@@ -1,35 +1,4 @@
 #pragma once
-#include <bcrypt.h>
-
-// Only use the known Vodka 0.7.3 build. Never modify the executable on disk.
-static bool fov_build(const wchar_t *path)
-{
-    static const BYTE expected[] = {
-        0xb5,0xd1,0x50,0xe3,0xf9,0x76,0x33,0xa6,0xb6,0x4a,0x05,0xba,0x97,0xe9,0x82,0x4b,
-        0xab,0x82,0xcc,0x91,0xbc,0x17,0xbd,0x77,0x43,0xf9,0xa9,0xac,0x42,0xdf,0xcd,0xcb
-    };
-    HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE,
-                              NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (file == INVALID_HANDLE_VALUE) return false;
-    LARGE_INTEGER size;
-    HANDLE map = GetFileSizeEx(file, &size) && size.QuadPart == 30202880 ?
-        CreateFileMappingW(file, NULL, PAGE_READONLY, 0, 0, NULL) : NULL;
-    CloseHandle(file);
-    if (!map) return false;
-    BYTE *data = MapViewOfFile(map, FILE_MAP_READ, 0, 0, 0);
-    CloseHandle(map);
-    if (!data) return false;
-    BCRYPT_ALG_HANDLE alg;
-    BYTE digest[32];
-    bool ok = false;
-    if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, NULL, 0) == 0) {
-        ok = BCryptHash(alg, NULL, 0, data, size.LowPart, digest, sizeof digest) == 0 &&
-             !memcmp(expected, digest, sizeof digest);
-        BCryptCloseAlgorithmProvider(alg, 0);
-    }
-    UnmapViewOfFile(data);
-    return ok;
-}
 
 // Vodka's first_person_fov::adjusted scales the native lens by
 // tan(horizontal/2) * (9/16) / tan(54 degrees / 2). The settings byte
@@ -57,36 +26,88 @@ static LONG64 lens_bits(double value)
     return bits;
 }
 
+// Resolve a RIP-relative operand only inside the loaded module.
+static BYTE *lens_operand(BYTE *image, DWORD size, const BYTE *disp)
+{
+    int32_t offset;
+    memcpy(&offset,disp,sizeof offset);
+    int64_t rva = (disp-image) + 4 + (int64_t)offset;
+    return rva >= 0 && rva < size ? image+rva : NULL;
+}
+
+static bool lens_page(BYTE *image, BYTE *address, DWORD protection)
+{
+    MEMORY_BASIC_INFORMATION region;
+    return address && VirtualQuery(address,&region,sizeof region) &&
+           region.AllocationBase == image && region.State == MEM_COMMIT &&
+           !(region.Protect & PAGE_GUARD) && (region.Protect & protection);
+}
+
 static bool lens_bind(Fov *f, BYTE *image)
 {
-    static const BYTE settings[] = {0x0f,0xb6,0x05,0x5f,0xbb,0x53,0x04,0x84,0xc0};
-    static const BYTE selected[] = {0x0f,0xb6,0x05,0x6c,0xba,0x53,0x04,0x84,0xc0};
-    static const BYTE scale[] = {0xc5,0xfb,0x59,0x05,0xfb,0x24,0xd8,0x00,
-                                 0xc5,0x7b,0x5e,0x0d,0xfb,0x24,0xd8,0x00};
+    if (!image) return false;
     IMAGE_NT_HEADERS *nt = (void *)(image + ((IMAGE_DOS_HEADER *)image)->e_lfanew);
-    if (nt->OptionalHeader.SizeOfImage != 0x460d000 || nt->FileHeader.TimeDateStamp != 0x6b2027c9 ||
-        memcmp(image+0x58716,settings,sizeof settings) || memcmp(image+0x58731,selected,sizeof selected) ||
-        memcmp(image+0x58c7d,scale,sizeof scale)) return false;
-    MEMORY_BASIC_INFORMATION region;
-    BYTE *data = image+0x45941a4, *reference = image+0xddb188;
-    if (!VirtualQuery(data,&region,sizeof region) || region.AllocationBase != image ||
-        region.State != MEM_COMMIT || !(region.Protect & (PAGE_READWRITE | PAGE_WRITECOPY)) ||
-        (BYTE *)region.BaseAddress + region.RegionSize <= image+0x459427c ||
-        !VirtualQuery(reference,&region,sizeof region) || region.AllocationBase != image ||
-        region.State != MEM_COMMIT || region.Protect != PAGE_READONLY ||
-        *(LONG64 *)reference != lens_bits(LENS_DEFAULT)) return false;
-    f->degrees = (char *)image+0x459427c;
-    f->reference = (LONG64 *)reference;
-    f->slot = (char *)data;
+    DWORD size = nt->OptionalHeader.SizeOfImage;
+    IMAGE_SECTION_HEADER *section = IMAGE_FIRST_SECTION(nt);
+    Fov match = {0};
+    for (unsigned i=0; i<nt->FileHeader.NumberOfSections; ++i, ++section) {
+        if (memcmp(section->Name,".text",6)) continue;
+        DWORD start = section->VirtualAddress, length = section->Misc.VirtualSize;
+        if (start >= size || length > size-start || length < 16) return false;
+        BYTE *code = image+start;
+        // Other plugins can split .text into regions with different protections.
+        for (BYTE *page=code; page<code+length; ) {
+            MEMORY_BASIC_INFORMATION region;
+            if (!VirtualQuery(page,&region,sizeof region) || region.AllocationBase != image ||
+                region.State != MEM_COMMIT || (region.Protect & PAGE_GUARD) ||
+                !(region.Protect & (PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)))
+                return false;
+            page = (BYTE *)region.BaseAddress+region.RegionSize;
+        }
+
+        // vmulsd by 9/16 followed by vdivsd by tan(27 degrees).
+        for (DWORD j=0; j<=length-16; ++j) {
+            BYTE *scale = code+j;
+            if (memcmp(scale,"\xc5\xfb\x59\x05",4) || memcmp(scale+8,"\xc5\x7b\x5e\x0d",4)) continue;
+            BYTE *ratio = lens_operand(image,size,scale+4);
+            BYTE *ref = lens_operand(image,size,scale+12);
+            if (!ratio || !ref || (uintptr_t)ref % 8 || ref-ratio != 8 ||
+                !lens_page(image,ratio,PAGE_READONLY) || !lens_page(image,ref,PAGE_READONLY) ||
+                *(LONG64 *)ratio != lens_bits(9./16) || *(LONG64 *)ref != lens_bits(LENS_DEFAULT)) continue;
+
+            // Both byte loads branch to the same exit. The intervening
+            // stack store uses either an 8-bit or a 32-bit displacement.
+            for (DWORD k=j>2048 ? j-2048 : 0; k+45<=j; ++k) {
+                BYTE *angle = code+k;
+                if (memcmp(angle,"\x0f\xb6\x05",3) ||
+                    memcmp(angle+7,"\x84\xc0\x0f\x84",4) ||
+                    memcmp(angle+15,"\x0f\xb6\xc0\xc5\xd2\x2a\xc0\xc5\xfa\x11",10) ||
+                    (angle[25]!=0x45 && angle[25]!=0x85)) continue;
+                BYTE *view = angle+(angle[25]==0x45 ? 27 : 30);
+                BYTE *exit_target = lens_operand(image,size,angle+11);
+                if (memcmp(view,"\x0f\xb6\x05",3) || memcmp(view+7,"\x84\xc0\x0f\x84",4) ||
+                    !exit_target || exit_target != lens_operand(image,size,view+11)) continue;
+                BYTE *degrees = lens_operand(image,size,angle+3);
+                BYTE *slot = lens_operand(image,size,view+3);
+                DWORD writable = PAGE_READWRITE | PAGE_WRITECOPY;
+                if (degrees == slot || !lens_page(image,degrees,writable) ||
+                    !lens_page(image,slot,writable)) continue;
+                if (match.slot) return false; // Ambiguous camera data.
+                match.degrees = (char *)degrees;
+                match.slot = (char *)slot;
+                match.reference = (LONG64 *)ref;
+            }
+        }
+    }
+    if (!match.slot) return false;
+    *f = match;
     return true;
 }
 
 static void fov_init(void)
 {
     fov = (Fov){0};
-    wchar_t path[MAX_PATH];
-    DWORD n = GetModuleFileNameW(NULL, path, MAX_PATH);
-    if (n && n < MAX_PATH && fov_build(path)) lens_bind(&fov,(BYTE *)GetModuleHandleW(NULL));
+    lens_bind(&fov,(BYTE *)GetModuleHandleW(NULL));
 }
 
 static bool fov_enabled(const Packet *p)
