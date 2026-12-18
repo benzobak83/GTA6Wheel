@@ -254,6 +254,7 @@ internal sealed partial class MainForm : Form
 
     private void SetBusy(bool value)
     {
+        if (value) StopPreview();
         busy = value;
         language.Enabled = !value;
         start.Enabled = select.Enabled = bindings.Enabled = check.Enabled = calibrate.Enabled = useRoad.Enabled = !value;
@@ -342,7 +343,7 @@ internal sealed partial class MainForm : Form
 
     private async Task Drive()
     {
-        if (useLook.Checked && !SaveLook()) return;
+        if (useLook.Checked && !UsingOpenTrack && !SaveLook()) return;
         var previous = kit?.Fixed;
         await Detect();
         if (previous != null && previous != kit!.Fixed)
@@ -366,7 +367,7 @@ internal sealed partial class MainForm : Form
         updates.Start();
         try
         {
-            if (useLook.Checked) camera = new Webcam();
+            if (useLook.Checked) camera = UsingOpenTrack ? new OpenTrack(TrackSettings()) : new Webcam();
             await Task.Run(() =>
             {
                 using var wheel = new DirectInputWheel(TextWriter.Null, window, kit);

@@ -20,7 +20,7 @@ internal sealed partial class MainForm
     };
     private readonly Dictionary<string, NumericUpDown> inputs = new();
     private CancellationTokenSource? installingLook;
-    private Webcam? camera;
+    private ILookSource? camera;
     private bool calibrated, editing, loading, dirty;
 
     private Control LookPanel()
@@ -90,7 +90,7 @@ internal sealed partial class MainForm
             await Webcam.Setup(calibrateEyes: true);
         });
         return Section(Localize("Обзор по положению головы"),
-            Row(setupLook, calibrateEyes, editLook), useLook, cameraStatus, lookFields);
+            [.. SourceRows(), useLook, cameraStatus, lookFields]);
     }
 
     private void ExpandLook(bool expand)
@@ -104,11 +104,20 @@ internal sealed partial class MainForm
         setupLook.Enabled = installingLook != null || (!busy && Webcam.Bundled);
         calibrateEyes.Enabled = !busy && Webcam.Available;
         editLook.Enabled = lookFields.Enabled = !busy && calibrated;
-        useLook.Enabled = !busy && calibrated && Webcam.Available;
+        lookSource.Enabled = testSignal.Enabled = !busy;
+        port.Enabled = invertX.Enabled = yawOnly.Enabled = !busy && preview == null;
+        invertY.Enabled = yawOnly.Enabled && !yawOnly.Checked;
+        useLook.Enabled = !busy && (UsingOpenTrack || calibrated && Webcam.Available);
     }
 
     private void RefreshLook()
     {
+        if (UsingOpenTrack)
+        {
+            cameraStatus.Text = LocalizeFormat($"В OpenTrack выберите UDP over network → 127.0.0.1:{port.Value}. Для центрирования удерживайте PS 0,75 с.");
+            UpdateLookButtons();
+            return;
+        }
         setupLook.Text = Webcam.Available ? Localize("Настроить обзор…") : Localize("Установить модуль");
         Dictionary<string, int>? values = null;
         try { values = LookProfile.Load(Webcam.ProfilePath); }

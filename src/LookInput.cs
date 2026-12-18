@@ -20,12 +20,28 @@ internal sealed class LookInput
             short.TryParse(x, out var horizontal) && horizontal is >= -11000 and <= 11000 &&
             short.TryParse(y, out var vertical) && vertical is >= -4500 and <= 4500)
         {
-            latest = new(time, (ushort)horizontal | ((uint)(ushort)vertical << 16));
+            Publish(time, horizontal, vertical);
             return true;
         }
         latest = null;
         return false;
     }
+
+    internal void Publish(long time, short horizontal, short vertical) =>
+        latest = new(time, (ushort)horizontal | ((uint)(ushort)vertical << 16));
+
+    internal (long Stamp, double Yaw, double Pitch) LatestAngles
+    {
+        get
+        {
+            var sample = latest;
+            return sample == null ? default :
+                (sample.Stamp, (short)sample.Axes / 100.0, -(short)(sample.Axes >> 16) / 100.0);
+        }
+    }
+
+    internal static bool Fresh(long stamp, long now) =>
+        stamp > 0 && stamp <= now && now - stamp <= Stopwatch.Frequency / 6;
 
     internal ulong Read(long now, uint keys)
     {
@@ -42,7 +58,7 @@ internal sealed class LookInput
             return 0;
         }
         var sample = latest;
-        return sample != null && sample.Stamp <= now && now - sample.Stamp <= Stopwatch.Frequency / 6
+        return sample != null && Fresh(sample.Stamp, now)
             ? Magic | ((ulong)sample.Axes << 32) : 0;
     }
 }

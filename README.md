@@ -2,7 +2,7 @@
 
 [Русский](README.ru.md) · **[Download for Windows x64](https://github.com/benzobak83/GTA6Wheel/releases)**
 
-**Drive in GTA VI with a wheel and pedals.** Ease away from traffic lights, brake gently and feel the wheel react as the tires slide. With a compatible webcam, you can look into a turn just by turning your head.
+**Drive in GTA VI with a wheel and pedals.** Ease away from traffic lights, brake gently and feel the wheel react as the tires slide. With OpenTrack or a compatible webcam, you can look into a turn just by turning your head.
 
 A DirectInput wheel and pedals are enough for your first drive. You can even pair your wheel with USB pedals from another brand. Button mapping and camera setup can wait.
 
@@ -10,7 +10,7 @@ A DirectInput wheel and pedals are enough for your first drive. You can even pai
 
 You’ll need **Windows x64**, **GTA VI 1.0.2.1** and **Vodka with [VISE](https://github.com/letilav0/VISE/releases)**.
 
-1. Close the game and connect your wheel and pedals. Extract `GTA6Wheel-0.12.1-preview-win-x64.zip` into its own folder and open **Start.cmd**.
+1. Close the game and connect your wheel and pedals. Extract `GTA6Wheel-0.13.0-preview-win-x64.zip` into its own folder and open **Start.cmd**.
 2. Click **Calibrate**, follow the prompts and click **Save**.
 3. Under **Vodka plugin**, click **Install** and select the folder containing `vodka.exe`.
 4. Click **Start driving** and leave the window open. Launch offline story mode through Vodka.
@@ -74,7 +74,23 @@ Force feedback requires the X steering axis and driver support for ConstantForce
 </details>
 
 <details>
-<summary><strong>Look around by turning your head</strong></summary>
+<summary><strong>Use OpenTrack for Head Look (experimental)</strong></summary>
+
+**Tested with simulated UDP packets only. The full setup with OpenTrack and GTA VI has not been tested.** This mode works without the built-in webcam module, Python or a virtual controller.
+
+1. Run [OpenTrack](https://github.com/opentrack/opentrack/releases) on the same PC. Choose your usual input and filter. Set **Output → UDP over network** to `127.0.0.1`, port `4242`, and click **Start**.
+2. In GTA6Wheel, select **Head Look → OpenTrack (UDP) → Test signal**. Turn your head. Yaw should increase to the right and Pitch should increase when looking up. The display also shows the incoming packet rate in Hz.
+3. Click **Stop test** before changing the port or axes. Use **Invert X**, **Invert Y** or **Horizontal only** as needed. Adjust curves, dead zones and filtering in OpenTrack.
+4. Check **Enable while driving** and click **Start driving**. In offline story mode, take the driver’s seat and focus the game. Look straight ahead and hold **PS** for 0.75 s to set a local center for this drive.
+
+If the launcher keeps waiting, check the **output** address and port in OpenTrack. If the port is busy, choose the same free port in both apps. The launcher saves the port and axis settings when you test or drive. Select the source and enable tracking each time you open the launcher.
+
+Only yaw (±110°) and pitch (±45°) affect the view. If the stream stops, GTA6Wheel drops the last pose after about 167 ms. Tracking resumes when packets return. Stopping GTA6Wheel leaves OpenTrack running.
+
+</details>
+
+<details>
+<summary><strong>Look around by turning your head with a webcam</strong></summary>
 
 This optional feature needs a webcam, Python 3.12 x64 with Tk and the `py` command, and internet access during setup.
 

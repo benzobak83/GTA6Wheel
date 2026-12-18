@@ -231,12 +231,15 @@ public class DriveBridgeTests
 
     // plugin/test.ps1 supplies the freshly compiled C reader for this run.
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void PublishCalibratedAxesAndCheckNativeReaderWhenBuilt(bool drive)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void PublishCalibratedAxesAndCheckNativeReaderWhenBuilt(bool drive, bool openTrack)
     {
         string? executable = Environment.GetEnvironmentVariable("GTA6WHEEL_TEST_READER");
-        var pose = new LookInput();
+        var tracker = new OpenTrackPose(new());
+        var packet = OpenTrackTests.Packet(-54, -12);
+        var pose = tracker.Input;
         using var bridge = new DriveBridge(Kit(), name, drive, () => 0x10001u, pose, () => new(true, 91, 108, 26, 301, 555));
         Assert.Equal(new Reading(-.5, .75, .25), bridge.Publish(() => [250, 750, 750]));
         if (executable is null) return;
@@ -247,7 +250,8 @@ public class DriveBridgeTests
         {
             while (!process.WaitForExit(2) && Environment.TickCount64 < timeout)
             {
-                pose.Accept($"pose {Stopwatch.GetTimestamp()} -5400 1200");
+                if (openTrack) tracker.Accept(packet, Stopwatch.GetTimestamp());
+                else pose.Accept($"pose {Stopwatch.GetTimestamp()} -5400 1200");
                 bridge.Publish(() => [250, 750, 750]);
             }
             Assert.True(process.HasExited);

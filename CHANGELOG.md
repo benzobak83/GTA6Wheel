@@ -2,6 +2,11 @@
 
 [Русская версия](CHANGELOG.ru.md)
 
+## 0.13.0-preview
+
+- Added experimental **OpenTrack (UDP)** as a Head Look source. Test the signal before launching the game, invert either axis, use horizontal tracking only and recenter with PS. No Python or virtual gamepad is required for OpenTrack.
+- Tested with simulated UDP packets. The full OpenTrack setup in GTA VI remains untested.
+
 ## 0.12.1-preview
 
 - Dynamic cockpit FOV now detects compatible camera code at startup, even when Vodka updates move the camera settings. If detection fails, Vodka keeps its default FOV.
