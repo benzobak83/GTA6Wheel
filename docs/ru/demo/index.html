@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#091324">
+  <title>Демо динамического угла обзора · GTA6Wheel</title>
+  <meta name="description" content="Меняйте скорость ползунком и смотрите, как GTA6Wheel расширяет угол обзора из салона.">
+  <link rel="canonical" href="https://benzobak83.github.io/GTA6Wheel/ru/demo/">
+  <link rel="alternate" hreflang="en" href="https://benzobak83.github.io/GTA6Wheel/demo/">
+  <link rel="alternate" hreflang="ru" href="https://benzobak83.github.io/GTA6Wheel/ru/demo/">
+  <link rel="alternate" hreflang="x-default" href="https://benzobak83.github.io/GTA6Wheel/demo/">
+  <link rel="stylesheet" href="../../site.css">
+  <link rel="icon" href="../../wheel.svg">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="GTA6Wheel">
+  <meta property="og:locale" content="ru_RU">
+  <meta property="og:url" content="https://benzobak83.github.io/GTA6Wheel/ru/demo/">
+  <meta property="og:title" content="Демо динамического угла обзора · GTA6Wheel">
+  <meta property="og:description" content="Меняйте скорость ползунком и смотрите, как GTA6Wheel расширяет угол обзора из салона.">
+  <meta property="og:image" content="https://benzobak83.github.io/GTA6Wheel/launcher.png">
+  <meta property="og:image:alt" content="Управление и настройки обратной связи в GTA6Wheel">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebPage",
+  "url": "https://benzobak83.github.io/GTA6Wheel/ru/demo/",
+  "name": "Демо динамического угла обзора · GTA6Wheel",
+  "description": "Меняйте скорость ползунком и смотрите, как GTA6Wheel расширяет угол обзора из салона.",
+  "inLanguage": "ru",
+  "image": "https://benzobak83.github.io/GTA6Wheel/launcher.png"
+}
+  </script>
+</head>
+<body>
+<header>
+  <a class="brand" href="../../ru/"><img width="34" height="34" src="../../wheel.svg" alt="">GTA6<span>Wheel</span></a>
+  <nav><a href="../../ru/#setup">Установка</a><a href="../../ru/demo/">Демо FOV</a><a href="../../ru/press/">Пресс-кит</a></nav>
+  <a class="lang" hreflang="en" lang="en" href="../../demo/">English</a>
+</header>
+<main>
+<section class="split lab">
+  <div>
+    <div class="tag">GTA6Wheel &nbsp; / &nbsp; Демо FOV</div>
+    <h1>Что видно из-за руля?</h1>
+    <p>Передвигайте ползунок скорости. Бирюзовый сектор показывает горизонтальный обзор с места водителя. Пунктиром отмечен начальный угол.</p>
+    <p>Схема показывает целевой угол из стандартного профиля плагина для экрана 16∶9. В игре камера сглаживает переход. Демо работает без подключения к игре и рулю.</p>
+    <a class="button" href="https://github.com/benzobak83/GTA6Wheel/releases/download/v0.13.0/GTA6Wheel-0.13.0.2-win-x64.zip">↓ &nbsp;Скачать для Windows x64</a>
+  </div>
+  <div class="panel">
+    <svg viewBox="0 0 400 240" aria-hidden="true">
+      <defs><pattern id="grid" width="25" height="25" patternUnits="userSpaceOnUse"><path d="M25 0H0V25" fill="none" stroke="#283950"/></pattern></defs>
+      <rect width="400" height="240" fill="url(#grid)"/>
+      <path d="M95 240L95 0M305 240V0" stroke="#68859e" stroke-width="2"/>
+      <path d="M200 205V0" stroke="#fff" stroke-dasharray="14 12"/>
+      <path id="sector" fill="#53efd047" stroke="#53efd0" stroke-width="2"/>
+      <path d="M66 71L200 205L334 71" stroke="#ffb88e" stroke-width="2" fill="none" stroke-dasharray="5 5"/>
+      <rect x="187" y="185" width="26" height="52" rx="8" fill="#ff906f"/>
+      <path d="M191 202L194 194H206L209 202Z M191 223H209V229H191Z" fill="#172943"/>
+    </svg>
+    <label for="speed"><output id="kmh" for="speed">90</output> км/ч <strong>FOV <output id="angle" for="speed">100°</output></strong></label>
+    <input id="speed" type="range" min="0" max="200" value="90">
+    <div class="presets"><button>20</button><button>90</button><button>160</button></div>
+    <noscript>Для изменения скорости включите JavaScript.</noscript>
+  </div>
+</section>
+<script src="../../demo.js"></script>
+</main>
+<footer><span>GTA6Wheel · benzobak83</span><a href="https://github.com/benzobak83/GTA6Wheel">GitHub</a><a href="https://github.com/benzobak83/GTA6Wheel/releases/tag/v0.13.0">Что нового</a><a href="https://github.com/benzobak83/GTA6Wheel/blob/main/README.ru.md">Руководство</a><a href="../../ru/press/">Пресс-кит</a></footer>
+</body>
+</html>

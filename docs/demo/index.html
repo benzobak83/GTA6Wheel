@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#091324">
+  <title>Dynamic FOV demo · GTA6Wheel</title>
+  <meta name="description" content="Move the speed slider to see how GTA6Wheel changes the cockpit field of view.">
+  <link rel="canonical" href="https://benzobak83.github.io/GTA6Wheel/demo/">
+  <link rel="alternate" hreflang="en" href="https://benzobak83.github.io/GTA6Wheel/demo/">
+  <link rel="alternate" hreflang="ru" href="https://benzobak83.github.io/GTA6Wheel/ru/demo/">
+  <link rel="alternate" hreflang="x-default" href="https://benzobak83.github.io/GTA6Wheel/demo/">
+  <link rel="stylesheet" href="../site.css">
+  <link rel="icon" href="../wheel.svg">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="GTA6Wheel">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:url" content="https://benzobak83.github.io/GTA6Wheel/demo/">
+  <meta property="og:title" content="Dynamic FOV demo · GTA6Wheel">
+  <meta property="og:description" content="Move the speed slider to see how GTA6Wheel changes the cockpit field of view.">
+  <meta property="og:image" content="https://benzobak83.github.io/GTA6Wheel/readme/launcher-en.png">
+  <meta property="og:image:alt" content="GTA6Wheel driving controls and force feedback settings">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebPage",
+  "url": "https://benzobak83.github.io/GTA6Wheel/demo/",
+  "name": "Dynamic FOV demo · GTA6Wheel",
+  "description": "Move the speed slider to see how GTA6Wheel changes the cockpit field of view.",
+  "inLanguage": "en",
+  "image": "https://benzobak83.github.io/GTA6Wheel/readme/launcher-en.png"
+}
+  </script>
+</head>
+<body>
+<header>
+  <a class="brand" href="../"><img width="34" height="34" src="../wheel.svg" alt="">GTA6<span>Wheel</span></a>
+  <nav><a href="../#setup">Setup</a><a href="../demo/">FOV demo</a><a href="../press/">Press kit</a></nav>
+  <a class="lang" hreflang="ru" lang="ru" href="../ru/demo/">Русский</a>
+</header>
+<main>
+<section class="split lab">
+  <div>
+    <div class="tag">GTA6Wheel &nbsp; / &nbsp; FOV demo</div>
+    <h1>How much can you see?</h1>
+    <p>Drag the speed slider. The mint sector shows the horizontal view from the driver’s seat. The dashed lines mark the starting angle.</p>
+    <p>This diagram uses the plugin’s default 16∶9 target angle. The in-game camera smooths the transition. No game or hardware is connected.</p>
+    <a class="button" href="https://github.com/benzobak83/GTA6Wheel/releases/download/v0.13.0/GTA6Wheel-0.13.0.2-win-x64.zip">↓ &nbsp;Download for Windows x64</a>
+  </div>
+  <div class="panel">
+    <svg viewBox="0 0 400 240" aria-hidden="true">
+      <defs><pattern id="grid" width="25" height="25" patternUnits="userSpaceOnUse"><path d="M25 0H0V25" fill="none" stroke="#283950"/></pattern></defs>
+      <rect width="400" height="240" fill="url(#grid)"/>
+      <path d="M95 240L95 0M305 240V0" stroke="#68859e" stroke-width="2"/>
+      <path d="M200 205V0" stroke="#fff" stroke-dasharray="14 12"/>
+      <path id="sector" fill="#53efd047" stroke="#53efd0" stroke-width="2"/>
+      <path d="M66 71L200 205L334 71" stroke="#ffb88e" stroke-width="2" fill="none" stroke-dasharray="5 5"/>
+      <rect x="187" y="185" width="26" height="52" rx="8" fill="#ff906f"/>
+      <path d="M191 202L194 194H206L209 202Z M191 223H209V229H191Z" fill="#172943"/>
+    </svg>
+    <label for="speed"><output id="kmh" for="speed">90</output> km/h <strong>FOV <output id="angle" for="speed">100°</output></strong></label>
+    <input id="speed" type="range" min="0" max="200" value="90">
+    <div class="presets"><button>20</button><button>90</button><button>160</button></div>
+    <noscript>Enable JavaScript to adjust the speed.</noscript>
+  </div>
+</section>
+<script src="../demo.js"></script>
+</main>
+<footer><span>GTA6Wheel · benzobak83</span><a href="https://github.com/benzobak83/GTA6Wheel">GitHub</a><a href="https://github.com/benzobak83/GTA6Wheel/releases/tag/v0.13.0">Release notes</a><a href="https://github.com/benzobak83/GTA6Wheel/blob/main/README.md">Driver’s guide</a><a href="../press/">Press kit</a></footer>
+</body>
+</html>

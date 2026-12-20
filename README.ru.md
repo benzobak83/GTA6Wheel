@@ -6,6 +6,8 @@
 
 <p align="center">
   <strong><a href="https://github.com/benzobak83/GTA6Wheel/releases/download/v0.13.0/GTA6Wheel-0.13.0.2-win-x64.zip">Скачать для Windows x64</a></strong> ·
+  <a href="https://benzobak83.github.io/GTA6Wheel/ru/">Сайт</a> ·
+  <a href="https://benzobak83.github.io/GTA6Wheel/ru/demo/">Демо FOV</a> ·
   <a href="#установка">Установка</a> ·
   <a href="#какие-рули-подойдут">Совместимость</a> ·
   <a href="https://github.com/benzobak83/GTA6Wheel/releases/tag/v0.13.0">Что нового</a>
