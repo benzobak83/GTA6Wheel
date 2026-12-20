@@ -1,0 +1,18 @@
+name: Feature request / Предложить идею
+description: Suggest an improvement to GTA6Wheel / Предложите, как улучшить GTA6Wheel
+title: "[Idea] "
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to add or change? / Что вы хотите добавить или изменить?
+      placeholder: |
+        Let me save separate force feedback settings for each car.
+        Хочется сохранять отдельные настройки обратной связи для каждой машины.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: When would this help? / Когда это пригодится?
+      description: If relevant, include your wheel model. / Если это важно для идеи, укажите модель руля.

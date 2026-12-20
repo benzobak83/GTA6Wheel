@@ -81,6 +81,8 @@ For the graph, feed `RoadFeedback.Sample` and `ForceMixer.Mix` a sample every 10
 
 </details>
 
+💡 **Have an idea to make GTA6Wheel even better? [Let us know!](https://github.com/benzobak83/GTA6Wheel/issues/new?template=feature_request.yml)**
+
 ## Wheel compatibility
 
 Use a **DirectInput** wheel with pedals plugged into the base or a separate USB pedal set from another brand. Throttle and brake must share one device. Force feedback requires steering on the **X axis** and a driver with **ConstantForce** support.
