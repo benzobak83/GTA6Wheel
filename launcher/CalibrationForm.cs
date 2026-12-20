@@ -5,7 +5,7 @@ internal sealed class CalibrationForm(DirectInputWheel wheel, ProfileStore store
 {
     private readonly NumericUpDown degrees = new() { Minimum = 40, Maximum = 2160, Width = 100 };
     private readonly Label instruction = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
-    private readonly Label stage = new() { AutoSize = true, ForeColor = Color.FromArgb(22, 107, 89) };
+    private readonly Label stage = new() { AutoSize = true, ForeColor = Vice.Mint };
     private readonly Button next = new() { AutoSize = true };
     private readonly List<int[]> samples = [];
     private readonly bool replace = File.Exists(store.FilePath);
@@ -44,6 +44,8 @@ internal sealed class CalibrationForm(DirectInputWheel wheel, ProfileStore store
         }
         AcceptButton = next;
         CancelButton = cancel;
+        Vice.ThemeDialog(this);
+        Vice.StyleButton(next, primary: true);
         next.Click += (_, _) => Advance();
         ShowStep();
     }

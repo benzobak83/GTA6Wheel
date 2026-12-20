@@ -7,10 +7,11 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Version>0.13.0</Version>
+    <Version>0.13.0.2</Version>
     <Product>GTA6Wheel</Product>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Sunset.png;Rim.png" />
     <ProjectReference Include="../src/GTA6Wheel.csproj" />
     <None Include="../plugin/install.ps1" Link="plugin/install.ps1" CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />

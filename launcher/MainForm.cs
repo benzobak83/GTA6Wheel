@@ -1,4 +1,5 @@
 using static GTA6Wheel.UiLanguage;
+using static GTA6Wheel.Launcher.Vice;
 using System.Diagnostics;
 using SharpGen.Runtime;
 
@@ -6,13 +7,12 @@ namespace GTA6Wheel.Launcher;
 
 internal sealed partial class MainForm : Form
 {
-    private static readonly Color Ink = Color.FromArgb(21, 40, 40);
-    private static readonly Color Accent = Color.FromArgb(12, 103, 80);
     private readonly Button start = new() { Text = Localize("Запустить управление") };
     private readonly Button stop = new() { Text = Localize("Остановить"), Enabled = false };
     private readonly Button toggleForce = new() { Text = Localize("Выключить FFB"), Visible = false };
     private readonly Label forceHint = TextLabel(Localize("F9 отключает активное усилие в игре."));
-    private readonly RoadSettings roadSettings = new();
+    private readonly RoadSettings roadSettings = new() { Tuning = VibrationProfile.Load(Program.DataDirectory()) };
+    private readonly Label rpm = TextLabel("— RPM");
     private FeedbackControls? feedback;
     private bool enableOnClick;
     private readonly Button calibrate = new() { Text = Localize("Калибровать") };
@@ -29,17 +29,13 @@ internal sealed partial class MainForm : Form
     private readonly Label pluginFolder = TextLabel("");
     private static string VodkaConfig => Path.Combine(Program.DataDirectory(), "vodka-path.txt");
     private string vodkaRoot = "";
-    private readonly Label profile = new() { AutoSize = true, MaximumSize = new Size(565, 0), UseMnemonic = false };
-    private readonly Label status = new() { AutoSize = true, MaximumSize = new Size(570, 0) };
-    private readonly CheckBox useRoad = new()
-    {
-        Text = "FFB Road", AutoSize = true, Checked = true, Margin = new Padding(3, 5, 18, 3)
-    };
-    private readonly NumericUpDown strength = new()
-    {
-        Minimum = 1, Maximum = ForceFeedback.Ceiling / 100, Value = Program.DefaultLimit / 100,
-        Width = 62
-    };
+    private readonly Label profile = new() { AutoSize = true, MaximumSize = new Size(655, 0), UseMnemonic = false };
+    private readonly Label status = new() { AutoSize = true, UseMnemonic = false, Anchor = AnchorStyles.Left };
+    private readonly SwitchBox useRoad = new("FFB Road") { Checked = true };
+    private readonly EffectSlider strength = new(Localize("Общая сила"), Program.DefaultLimit / 100, Pink, fine: true);
+    private readonly WheelView wheelView = new();
+    private volatile DriveBridge? activeBridge;
+    private readonly System.Windows.Forms.Timer angleTimer = new() { Interval = 40 };
     private readonly System.Windows.Forms.Timer updates = new() { Interval = 200 };
     private CancellationTokenSource? driving;
     private string? latestReading;
@@ -47,47 +43,27 @@ internal sealed partial class MainForm : Form
 
     public MainForm()
     {
-        Text = $"GTA6Wheel  ·  {typeof(MainForm).Assembly.GetName().Version!.ToString(3)}  ·  Head Look + FOV";
+        Text = $"GTA6Wheel  ·  {typeof(MainForm).Assembly.GetName().Version!}  ·  Head Look + FOV";
         Font = new Font("Segoe UI", 10);
         ForeColor = Ink;
-        BackColor = Color.FromArgb(239, 244, 241);
-        AutoScaleMode = AutoScaleMode.Font;
-        MinimumSize = new Size(600, 540);
-        ClientSize = new Size(680, 760);
+        BackColor = Vice.Background;
+        AutoScaleDimensions = new SizeF(96, 96);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        MinimumSize = new Size(800, 530);
+        ClientSize = new Size(1000, 710);
         StartPosition = FormStartPosition.CenterScreen;
 
-        var content = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(20, 10, 20, 12), ColumnCount = 1
-        };
-        content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        content.Controls.Add(Section(Localize("Руль и педали"), profile, Row(select, check, calibrate, bindings)));
-        content.Controls.Add(FovPanel());
-        content.Controls.Add(LookPanel());
-        var effects = RoadPanel();
-        content.Controls.Add(Section(Localize("Заезд"), Row(useRoad, TextLabel(Localize("Сила, %")), strength),
-            effects, forceHint, Row(start, stop, toggleForce), status));
-        pluginFolder.MaximumSize = new Size(480, 0);
-        pluginFolder.UseMnemonic = false;
-        content.Controls.Add(Section(Localize("Плагин Vodka"), pluginState, pluginFolder,
-            Row(install, remove, chooseVodka)));
-
-        var header = new Panel { Dock = DockStyle.Top, Height = 97, BackColor = Ink };
-        header.Controls.Add(new Label
-        {
-            Text = "GTA6Wheel", Font = new Font("Segoe UI", 24, FontStyle.Bold),
-            ForeColor = Color.White, AutoSize = true, Location = new Point(22, 10)
-        });
-        header.Controls.Add(new Label
-        {
-            Text = Localize("Рули DirectInput  ·  одиночный сюжет офлайн"),
-            ForeColor = Color.FromArgb(187, 222, 209), AutoSize = true, Location = new Point(26, 58)
-        });
-        StyleButton(language);
+        SuspendLayout();
+        StyleButton(start, primary: true);
+        StyleButton(stop, primary: true);
+        stop.Visible = false;
+        foreach (var button in new[] { select, bindings, check, calibrate, toggleForce, install, remove, chooseVodka, language })
+            StyleButton(button);
         language.AccessibleName = Localize("Язык интерфейса");
-        language.Location = new Point(header.ClientSize.Width - 128, 24);
-        language.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-        header.Controls.Add(language);
+        var effects = RoadPanel();
+        BuildShell(effects);
+        ResumeLayout(true);
+        angleTimer.Tick += (_, _) => wheelView.ShowAngle(activeBridge?.SteeringDegrees);
         language.Click += (_, _) =>
         {
             try { UiLanguage.Save(Program.DataDirectory(), UiLanguage.Current == "ru" ? "en" : "ru"); }
@@ -98,13 +74,10 @@ internal sealed partial class MainForm : Form
             }
             Close();
         };
-        Controls.Add(content);
-        Controls.Add(header);
-
         strength.AccessibleName = Localize("Сила FFB в процентах");
         useRoad.CheckedChanged += (_, _) =>
         {
-            strength.Enabled = effects.Visible = forceHint.Visible = useRoad.Checked;
+            strength.Enabled = effects.Enabled = forceHint.Visible = rpm.Visible = useRoad.Checked;
         };
         toggleForce.Click += (_, _) =>
         {
@@ -114,8 +87,6 @@ internal sealed partial class MainForm : Form
                 toggleForce.Enabled = false;
             }
         };
-        StyleButton(start, primary: true);
-        foreach (var button in new[] { select, bindings, check, calibrate, stop, toggleForce, install, remove, chooseVodka }) StyleButton(button);
         chooseVodka.Click += (_, _) => ChooseVodka();
         Activated += (_, _) => { if (!busy) RefreshPlugin(); };
         RefreshPlugin();
@@ -137,6 +108,8 @@ internal sealed partial class MainForm : Form
             var reading = Interlocked.Exchange(ref latestReading, null);
             if (reading is not null) status.Text = reading;
             toggleForce.Visible = feedback is { Available: true };
+            int currentRpm = feedback?.Rpm ?? -1;
+            rpm.Text = currentRpm >= 0 ? $"{currentRpm} RPM" : "— RPM";
             toggleForce.Enabled = driving is { IsCancellationRequested: false };
             enableOnClick = feedback is { Requested: false };
             toggleForce.Text = enableOnClick ? Localize("Включить FFB") : Localize("Выключить FFB");
@@ -182,44 +155,13 @@ internal sealed partial class MainForm : Form
 
     private static Label TextLabel(string text) => new() { Text = text, AutoSize = true, Margin = new Padding(3, 5, 6, 3) };
 
-    private TableLayoutPanel RoadPanel()
-    {
-        var panel = new TableLayoutPanel
-        {
-            ColumnCount = 3, RowCount = 2, Margin = Padding.Empty,
-            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink
-        };
-        panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        void AddEffect(char key, string name, Func<int> level)
-        {
-            var button = new Button { Text = $"{name} {level()}%", AccessibleName = name };
-            StyleButton(button);
-            button.Dock = DockStyle.Fill;
-            button.Click += (_, _) =>
-            {
-                roadSettings.Change(key);
-                button.Text = $"{name} {level()}%";
-                if (feedback != null) feedback.Settings = roadSettings.Copy();
-            };
-            panel.Controls.Add(button);
-        }
-        AddEffect('M', Localize("Возврат"), () => roadSettings.Main);
-        AddEffect('D', Localize("Сопротивление"), () => roadSettings.Damping);
-        AddEffect('B', Localize("Слабые силы"), () => roadSettings.Boost);
-        AddEffect('S', Localize("Занос"), () => roadSettings.Slide);
-        AddEffect('V', Localize("Вибрации"), () => roadSettings.Vibration);
-        AddEffect('I', Localize("Удары"), () => roadSettings.Impact);
-        return panel;
-    }
-
     private static TableLayoutPanel Section(string title, params Control[] children)
     {
         var section = new TableLayoutPanel
         {
             AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Top,
             ColumnCount = 1, Padding = new Padding(13, 8, 13, 9), Margin = new Padding(0, 0, 0, 9),
-            BackColor = Color.White
+            BackColor = Surface
         };
         var heading = TextLabel(title);
         heading.Font = new Font("Segoe UI Semibold", 12);
@@ -235,21 +177,11 @@ internal sealed partial class MainForm : Form
         return row;
     }
 
-    private static void StyleButton(Button button, bool primary = false)
-    {
-        button.AutoSize = true;
-        button.MinimumSize = new Size(0, 34);
-        button.Padding = new Padding(8, 0, 8, 0);
-        button.FlatStyle = FlatStyle.Flat;
-        button.FlatAppearance.BorderColor = Color.FromArgb(181, 201, 191);
-        button.BackColor = primary ? Accent : Color.FromArgb(248, 251, 249);
-        button.ForeColor = primary ? Color.White : Ink;
-    }
-
     private void RefreshProfile()
     {
         RefreshLook();
         profile.Text = kit?.Summary ?? Localize("Если руль не найден, откройте «Устройства…».");
+        UpdateBanner();
     }
 
     private void SetBusy(bool value)
@@ -362,7 +294,9 @@ internal sealed partial class MainForm : Form
         nint window = Handle;
         using var cancel = new CancellationTokenSource();
         driving = cancel;
-        stop.Enabled = true;
+        start.Visible = false;
+        stop.Visible = stop.Enabled = true;
+        angleTimer.Start();
         status.Text = Localize("Подключение руля…");
         updates.Start();
         try
@@ -378,6 +312,7 @@ internal sealed partial class MainForm : Form
                 catch (InvalidDataException ex) { throw new InvalidDataException(Localize("Проверьте подключение и повторите калибровку. ") + ex.Message, ex); }
                 if (cancel.IsCancellationRequested) return;
                 using var bridge = new DriveBridge(calibration, drive: true, buttons: () => wheel.Buttons, look: camera?.Input, fov: () => lens);
+                activeBridge = bridge;
                 var read = wheel.StartPolling();
                 void Report(string message) => Interlocked.Exchange(ref latestReading, message);
                 Report(Localize("Передатчик запущен. После посадки за руль нажатые педали сработают сразу."));
@@ -390,7 +325,13 @@ internal sealed partial class MainForm : Form
         finally
         {
             updates.Stop();
+            angleTimer.Stop();
+            activeBridge = null;
+            wheelView.ShowAngle(null);
+            stop.Visible = false;
+            start.Visible = true;
             feedback = null;
+            rpm.Text = "— RPM";
             toggleForce.Visible = false;
             camera?.Dispose();
             camera = null;
@@ -421,7 +362,13 @@ internal sealed partial class MainForm : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) updates.Dispose();
+        if (disposing)
+        {
+            updates.Dispose();
+            angleTimer.Dispose();
+            sunset.Dispose();
+            activeTabFont.Dispose();
+        }
         base.Dispose(disposing);
     }
 

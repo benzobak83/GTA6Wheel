@@ -94,6 +94,8 @@ In `on-foot` mode, pedals drive the left stick. Vehicle input resumes from the d
 
 ### Wheel buttons and transmission
 
+Open **Wheel and pedals → Buttons and FFB…**. Press a button to highlight its current action. To change a binding, click an action, release all buttons, then press one. For a conflict, **Swap** exchanges the two buttons and **Move** leaves the old action unbound. Click the × on the right to unbind. **Esc** cancels capture and **Ctrl+Z** undoes the last change. **Reset buttons** restores the layout without changing FFB direction. **Save** or **Ctrl+S** writes the settings for this wheel.
+
 `--drive` and `--ffb` use the wheel buttons directly. In **Buttons and FFB…**, select an action and press a wheel button. The first POV hat works automatically. Other actions start unbound for generic wheel bases. The T300 family uses the standard [T300RS PC layout](https://ts.thrustmaster.com/download/accessories/Manuals/T300RS/T300_RS_manual.pdf#page=13). Game action assignments follow the game's settings.
 
 | Wheel input | Game input |
@@ -160,7 +162,7 @@ T2 and OKR-1 remain open. After each reset, check automatic activation with a pe
 
 ## S3 — Force feedback testing
 
-The [portable build](../README.md) defaults to FFB Road at 75%. Set the limit, then click **Start driving**. Six buttons set the individual Road effects. **F9** turns off active force in the game and **Enable FFB** restores it from the launcher. Update the plugin from the same archive.
+The [portable build](../README.md) defaults to FFB Road at 75%. Set the limit, then click **Start driving**. Each Road effect on the **Drive** tab has a slider with 25% steps. While driving, the wheel indicator shows the physical angle based on your calibration. **F9** turns off active force in the game and **Enable FFB** restores it from the launcher. Update the plugin from the same archive.
 
 Check physical force direction and duration for each mounted wheel base. Finish S1 calibration and confirm S2 eligibility in offline story mode.
 
@@ -197,12 +199,25 @@ Press the letter keys in the console without Enter. Each effect cycles from 100%
 | S | Countersteer contribution during a slide |
 | V | Road bumps, landings, and flat-tyre vibration |
 | I | Brief impact feedback |
+| E | Engine vibration based on RPM |
+| G | Shift pulse for a probable upshift |
+| U | Understeer — additional reduction of centering force when the car runs wide |
+
+**Understeer** compares the requested turn with yaw rate and lateral acceleration. If both responses remain low for more than 120 ms, the wheel gradually lightens. At 100% the effect removes up to 35% of current centering torque. At 0% the regular Road model remains active. Only force feedback changes. The effect switches off in reverse, at speeds up to 8 m/s, with lost wheel contact, on collision or during a pronounced rear slide.
+
+The CSV field `understeer` is the estimated level from 0 to 1 before applying the U setting. A delayed steering response can also trigger this estimate. The diagnostic field `traction` logs the vehicle-wide [`_GET_VEHICLE_WHEEL_TRACTION`](https://github.com/letilav0/VISE/blob/v0.9.1/docs/re-shards/vehicles-customization-1.0.2.1.md) value from TRC1. A missing reading is logged as −1. Zero is ambiguous. This signal has no effect on torque. Compare straight driving, a normal turn, understeer and a rear slide using one row per game frame within the same trip.
+
+On GTA VI 1.0.2.1 the plugin reads [average engine RPM](https://github.com/letilav0/VISE/blob/v0.9.1/plugins/luau/src/engine_audio.hpp#L35) and separately checks whether the engine is running. The launcher shows 0 RPM for a stopped engine and a dash for missing data. Both conditions silence engine and shift feedback. Older plugins without RPM1 still support the other Road effects.
+
+Open **Drive → Tune vibration** in the launcher. Set engine strength and frequency separately at idle and 7000 RPM. Values blend smoothly between these endpoints. At 100% **Engine**, the default amplitudes before limiting are 2.2% of the selected limit at idle (9 Hz) and 4.4% at 7000 RPM (15 Hz). Lower **Bump threshold** to feel smaller bumps. **Bump strength** changes the amplitude of the response. These six settings apply without restarting the bridge and save automatically to `%LOCALAPPDATA%\GTA6Wheel\vibration-v1.json`. The **Engine** and **Vibration** sliders under **All effects** scale the respective effects.
+
+**Vibration** controls bumps, landings and flat tyres. This slider has no effect on engine vibration at a standstill. A rapid RPM drop while moving under throttle without braking can trigger a 120 ms pulse peaking at 3.6% of the limit. This estimate can miss shifts or trigger on other RPM drops. To compare the effects, set **Engine** and **Shifts** to 0% one at a time and accelerate along the same stretch of road.
 
 The plugin appends a 16-byte DMG1 block after MOT1. It reads collision status, remaining body health, and tyre state. The collision side is estimated from velocity changes in vehicle coordinates. Damage confirmation may arrive up to 80 ms later. A side impact that lowers body health can produce a slight pull until repair or trip reset. Suspension geometry is unavailable to the estimate. A rapid speed loss can produce a weaker response when collision data is unavailable.
 
 Road bumps come from vertical acceleration corrected for vehicle tilt. Regaining ground contact uses the change in vertical velocity. A front puncture pulls toward that tyre. Front and rear puncture vibration depends on vehicle speed and an estimated tyre circumference of 2.1 m. See the [Wreckfest 2 updates](https://steamcommunity.com/app/1203190/announcements/) for the vibration reference.
 
-The final eight CSV fields cover `collision`, `bodyHealth` (0–1), `tyres` (bits 1/2/4/8 for front-left, front-right, rear-left, and rear-right punctures), `hit,surface,flat,pull` as fractions of the limit, and `detail` as requested vibration in DirectInput units. A value of −1 in one of the first three fields means the data is unavailable. The final limited command is in `command`.
+The CSV includes `collision`, `bodyHealth` (0–1), `tyres` (bits 1/2/4/8 for front-left, front-right, rear-left, and rear-right punctures), `hit,surface,flat,pull` as fractions of the limit, `detail` as requested vibration in DirectInput units, engine speed (`rpm`), and `engine,shift` as fractions of the limit. A value of −1 in `collision`, `bodyHealth`, `tyres` or `rpm` means the data is unavailable. The final limited command is in `command`.
 
 Since 0.5.0, the plugin sends chassis heading, velocity vector, and full wheel contact. The bridge calculates longitudinal and lateral velocity, yaw rate, and lateral and vertical acceleration. If the car turns less than predicted, force falls. Centering is weaker in reverse. Vertical acceleration changes wheel load. Losing full contact reduces force and stops slide assistance.
 

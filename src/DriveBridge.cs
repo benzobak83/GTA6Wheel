@@ -21,6 +21,16 @@ internal sealed class DriveBridge : IDisposable
     private readonly MemoryMappedViewAccessor view;
     private readonly Calibration calibration;
     private readonly bool drive;
+    // The launcher reads the physical angle without polling the device a second time.
+    private volatile float steering = float.NaN;
+    internal int? SteeringDegrees
+    {
+        get
+        {
+            float value = steering;
+            return float.IsFinite(value) ? (int)Math.Round(value * calibration.Profile.Degrees / 2) : null;
+        }
+    }
     private long sequence, last;
     private long session = BitConverter.ToInt64(Guid.NewGuid().ToByteArray());
 
@@ -106,10 +116,12 @@ internal sealed class DriveBridge : IDisposable
             else view.Write(88, 0u);
             Thread.MemoryBarrier();
             view.Write(0, ++sequence);
+            steering = (float)value.Steering;
             return value;
         }
         catch
         {
+            steering = float.NaN;
             view.Write(0, 0L);
             last = 0;
             throw;
@@ -123,7 +135,7 @@ internal sealed class DriveBridge : IDisposable
             : Localize("Диагностика. Управление автомобилем отключено."));
         if (buttons != null)
         {
-            Console.WriteLine(Localize("GTA6Wheel 0.13.0 · Газ → R2, тормоз → L2. Share → F7. За рулём крестовина — камера, PS + крестовина — телефон."));
+            Console.WriteLine(Localize("GTA6Wheel 0.13.0.2 · Газ → R2, тормоз → L2. Share → F7. За рулём крестовина — камера, PS + крестовина — телефон."));
             Console.WriteLine(Localize("Пешком · газ — вперёд, тормоз — назад, руль — направление. После выхода из машины отпустите педали."));
         }
         uint profile = view.ReadUInt32(60);

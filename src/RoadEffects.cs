@@ -5,6 +5,8 @@ namespace GTA6Wheel;
 internal sealed class RoadSettings
 {
     internal int Main = 100, Damping = 100, Boost = 100, Slide = 100, Vibration = 100, Impact = 100;
+    internal int Engine = 100, Shift = 100, Understeer = 100;
+    internal VibrationProfile Tuning = new();
 
     internal RoadSettings Copy() => (RoadSettings)MemberwiseClone();
 
@@ -19,13 +21,16 @@ internal sealed class RoadSettings
             case 'S': Slide = Next(Slide); break;
             case 'V': Vibration = Next(Vibration); break;
             case 'I': Impact = Next(Impact); break;
+            case 'E': Engine = Next(Engine); break;
+            case 'G': Shift = Next(Shift); break;
+            case 'U': Understeer = Next(Understeer); break;
             default: return false;
         }
         return true;
     }
 
     public override string ToString() =>
-        LocalizeFormat($"M возврат {Main}% · D сопротивление {Damping}% · B слабые силы {Boost}% · S занос {Slide}% · V вибрации {Vibration}% · I удары {Impact}%");
+        LocalizeFormat($"M возврат {Main}% · D сопротивление {Damping}% · B слабые силы {Boost}% · S занос {Slide}% · V вибрации {Vibration}% · I удары {Impact}% · E двигатель {Engine}% · G передачи {Shift}% · U снос {Understeer}%");
 }
 
 // Observe game frames once, then evaluate the short responses on the wheel clock.
@@ -54,7 +59,7 @@ internal sealed class RoadEffects(long frequency)
         rolling = false;
     }
 
-    internal void Observe(VehicleMotion m, VehicleDamage damage, double mps, double dt, long now)
+    internal void Observe(VehicleMotion m, VehicleDamage damage, double mps, double dt, long now, VibrationProfile tuning)
     {
         if (!m.Valid(mps)) { Reset(); return; }
         if (!damage.Valid) damage = default;
@@ -124,12 +129,14 @@ internal sealed class RoadEffects(long frequency)
         double rough = normal - verticalMean;
         verticalMean += (Math.Clamp(normal, -1, 1) - verticalMean) * (1 - Math.Exp(-dt / .13));
         bool landing = old.AllWheels == 0 && m.AllWheels == 1 && dz > .2;
-        double energy = Math.Clamp((Math.Abs(rough) - .10) / .95, 0, 1);
+        // Ordinary pavement in recorded drives often stays below 0.1 g.
+        // Keep a small noise floor and use one balanced cycle per ripple.
+        double energy = Math.Clamp((Math.Abs(rough) - tuning.Threshold / 1000.0) / .40, 0, 1);
         if (!rolling) { bump = 0; bumpStart = 0; }
         else if (delta / dt <= 45 && !collision && !inferred && (landing || energy > 0) &&
-                 (bumpStart == 0 || now - bumpStart > frequency * .065 || landing))
+                 (bumpStart == 0 || now - bumpStart >= frequency * .10 || landing))
         {
-            bump = -Math.Sign(rough) * (landing ? .060 : .045 * Math.Sqrt(energy)) * moving;
+            bump = -Math.Sign(rough) * (landing ? .065 : tuning.Bump / 1000.0 * Math.Sqrt(energy)) * moving;
             bumpStart = now;
         }
 
@@ -150,8 +157,8 @@ internal sealed class RoadEffects(long frequency)
         Hit = impactStart != 0 && age is >= 0 and < .24
             ? impact * Math.Sin(Math.Tau * age / .16) * Math.Exp(-age / .105) * settings.Impact / 100 : 0;
         age = (now - bumpStart) / (double)frequency;
-        Surface = bumpStart != 0 && age is >= 0 and < .14
-            ? bump * Math.Sin(Math.Tau * age / .10) * Math.Exp(-age / .065) * settings.Vibration / 100 : 0;
+        Surface = bumpStart != 0 && age is >= 0 and < .10
+            ? bump * Math.Sin(Math.Tau * age / .10) * settings.Vibration / 100 : 0;
         Flat = tyreLevel * Math.Sin(Math.Tau * phase) * settings.Vibration / 100;
         return Math.Clamp(Hit + Surface + Flat, -.08, .08);
     }

@@ -19,6 +19,7 @@ internal sealed class DirectInputWheel : IDisposable
     private readonly WheelSettings settings;
     public WheelKit Kit { get; }
     internal bool[] RawButtons { get; private set; } = [];
+    internal int RawPov { get; private set; } = -1;
 
     internal static DeviceInstance Select(IEnumerable<DeviceInstance> connected)
     {
@@ -316,8 +317,8 @@ internal sealed class DirectInputWheel : IDisposable
         device.Poll().CheckError();
         var wheelState = device.GetCurrentJoystickState();
         RawButtons = wheelState.Buttons;
-        Buttons = WheelButtons.Map(RawButtons,
-            wheelState.PointOfViewControllers.Length > 0 ? wheelState.PointOfViewControllers[0] : -1, settings.Mapping);
+        RawPov = wheelState.PointOfViewControllers.Length > 0 ? wheelState.PointOfViewControllers[0] : -1;
+        Buttons = WheelButtons.Map(RawButtons, RawPov, settings.Mapping);
         if (pedals != null) pedals.Poll().CheckError();
         var pedalState = pedals?.GetCurrentJoystickState();
         return Configuration.Axes.Select(axis => ReadAxis(axis, axis.UsbPedal ? pedalState! : wheelState)).ToArray();

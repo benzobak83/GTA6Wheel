@@ -35,12 +35,15 @@ internal sealed class ChassisMotion
 {
     private VehicleMotion previous;
     private double confidence, vertical, yaw, slip, front, contact = 1;
+    private double shortfallTime;
+    private int turnDirection;
     internal bool Available => previous.Magic == VehicleMotion.Protocol;
     internal double Forward { get; private set; }
     internal double Side { get; private set; }
     internal double LateralG { get; private set; }
     internal double Target { get; private set; }
     internal double Slide { get; private set; }
+    internal double Understeer { get; private set; }
     internal double Contact => contact;
     internal double Yaw => yaw;
     internal double VerticalG => vertical;
@@ -51,6 +54,8 @@ internal sealed class ChassisMotion
         previous = default;
         Forward = Side = LateralG = Target = Slide = 0;
         confidence = vertical = yaw = slip = front = 0;
+        shortfallTime = Understeer = 0;
+        turnDirection = 0;
         contact = 1;
     }
 
@@ -114,8 +119,40 @@ internal sealed class ChassisMotion
         Slide = Math.Min(strength * confidence, Slide + 5 * dt);
     }
 
+    // Compare the intended curve with BOTH body rotation and actual lateral
+    // acceleration. A delayed turn-in or the rear stepping out is not enough.
+    internal void ObserveUndersteer(double steering, double demand, double dt, bool collision)
+    {
+        int direction = Math.Sign(steering);
+        if (turnDirection != direction)
+        {
+            turnDirection = direction;
+            shortfallTime = Understeer = 0;
+        }
+        double yawG = Forward * yaw / 9.81;
+        double rearAngle = Math.Atan2(Side - 1.45 * yaw, Forward);
+        if (!Available || confidence == 0 || previous.AllWheels != 1 || Forward <= 8 ||
+            collision || direction == 0 || Slide > .05 || Math.Abs(rearAngle) >= .12 ||
+            direction * yawG < -.08 || direction * LateralG < -.08)
+        {
+            shortfallTime = Understeer = 0;
+            return;
+        }
+
+        // Cap the requested acceleration so full lock alone cannot guarantee
+        // a washout. Allow the car time to react to a new steering input.
+        double response = Math.Max(Math.Abs(yawG), Math.Abs(LateralG));
+        double ratio = response / Math.Clamp(demand, .45, 1.65);
+        double deficit = Fade(demand, .45, .95) * (1 - Fade(ratio, .30, .85));
+        shortfallTime = deficit > 0 ? shortfallTime + dt : 0;
+        double target = shortfallTime > .12
+            ? deficit * Fade(Forward, 8, 13) * (1 - Fade(Math.Abs(rearAngle), .06, .12)) : 0;
+        Understeer += (target - Understeer) * (1 - Math.Exp(-dt / (target > Understeer ? .10 : .14)));
+        if (Understeer < .001) Understeer = 0;
+    }
+
     internal (double Center, double Damping) Apply(double steering, double demand, int cap,
-        double center, double damping, double slideGain)
+        double center, double damping, double slideGain, double understeerGain)
     {
         if (!Available || confidence == 0) return (center, damping);
         // Compare actual lateral response with estimated cornering demand.
@@ -125,6 +162,9 @@ internal sealed class ChassisMotion
         double reverse = 1 - .65 * Fade(-Forward, .5, 5);
         double load = 1 + confidence * (grip * reverse - 1);
         double align = center * load;
+        // Unload only the centering torque, never the countersteer or damping.
+        if (Math.Sign(steering) == turnDirection)
+            align *= 1 - .35 * Understeer * understeerGain;
         double follow = cap * .38 * Math.Tanh(4 * (Target - steering));
         align += (follow - align) * Slide * slideGain;
         // A bump modulates existing load only. No synthetic oscillation on a straight.

@@ -172,12 +172,12 @@ public class ForceFeedbackTests
 
         public void Tick(bool f9 = false, double x = 0, double gas = 0,
             double brake = 0, int elapsed = 5, bool frozen = false, long? stamp = null, uint foreground = 77,
-            VehicleMotion motion = default, VehicleDamage damage = default)
+            VehicleMotion motion = default, VehicleDamage damage = default, VehicleEngine engine = default)
         {
             Motor.Now += elapsed;
             if (!frozen) Data = Data with { Sequence = Data.Sequence + 2, Stamp = Motor.Now, Frame = Data.Frame + 1 };
             Feedback.Update(Data, new(x, gas, brake), stamp ?? Motor.Now,
-                60, 55, foreground, f9, Motor.Now, motion, damage);
+                60, 55, foreground, f9, Motor.Now, motion, damage, engine);
         }
 
         public void WaitForAutoStart()
@@ -685,7 +685,10 @@ public class ForceFeedbackTests
         var rows = rig.Log.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
         Assert.Equal(5, rows.Length);
         var columns = rows.Last().Split(',');
-        Assert.Equal(41, columns.Length);
+        Assert.Equal(46, columns.Length);
+        Assert.Equal("-1.00000", columns[44]);
+        Assert.Equal("0.00000", columns[45]);
+        Assert.Equal("-1.0", columns[41]);
         Assert.True(DateTime.TryParse(columns[0], out _));
         Assert.Equal("36.0000", columns[8]);
         Assert.Equal("0.100000", columns[9]);
@@ -706,7 +709,7 @@ public class ForceFeedbackTests
         Assert.InRange(rig.Motor.Output, 810, 880);
         Assert.Contains("кузова", rig.Feedback.Status);
         var row = rig.Log.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries).Last().Split(',');
-        Assert.Equal(41, row.Length);
+        Assert.Equal(46, row.Length);
         Assert.Equal("-1", row[33]);
         Assert.Equal("-1", row[35]);
         Assert.Equal("1", row[16]);
@@ -749,12 +752,48 @@ public class ForceFeedbackTests
     }
 
     [Fact]
+    public void IdleReachesSimulatedMotorAndStopsOnShutdownStaleFramesAndF9()
+    {
+        var controls = new FeedbackControls();
+        var rig = new Rig(7500, controls: controls);
+        using var feedback = rig.Feedback;
+        rig.Data = rig.Data with { Mps = 0 };
+        var idle = new VehicleEngine(VehicleEngine.Protocol, 800);
+        rig.WaitForAutoStart();
+        rig.Tick(engine: idle);
+        rig.Tick(engine: idle, frozen: true);
+        Assert.InRange(rig.Motor.Output, 45, 47);
+        Assert.Equal(800, controls.Rpm);
+        Assert.Contains(",800.0,", rig.Log.ToString());
+        rig.Tick(engine: idle with { Rpm = 0 });
+        Assert.Equal(0, controls.Rpm);
+        Assert.Equal(0, rig.Motor.Output);
+        rig.Tick(engine: idle);
+        rig.Tick(engine: idle);
+        Assert.NotEqual(0, rig.Motor.Output);
+        for (int i = 0; i < 21; i++) rig.Tick(engine: idle, frozen: true);
+        Assert.Equal(-1, controls.Rpm);
+        Assert.Equal(0, rig.Motor.Output);
+        Assert.False(feedback.Enabled);
+        rig.WaitForAutoStart();
+        rig.Tick(engine: idle);
+        rig.Tick(engine: idle);
+        Assert.NotEqual(0, rig.Motor.Output);
+        rig.Tick(engine: idle, f9: true);
+        Assert.Equal(-1, controls.Rpm);
+        Assert.Equal(0, rig.Motor.Output);
+        Assert.False(feedback.Requested);
+    }
+
+    [Fact]
     public void RejectMissingOrBusyMapping()
     {
         string name = $@"Local\GTA6Wheel.Test.{Guid.NewGuid():N}";
         Assert.Equal(DriveTelemetry.Size, Marshal.SizeOf<DriveTelemetry>());
         Assert.Equal(VehicleMotion.Size, Marshal.SizeOf<VehicleMotion>());
         Assert.Equal(VehicleDamage.Size, Marshal.SizeOf<VehicleDamage>());
+        Assert.Equal(VehicleEngine.Size, Marshal.SizeOf<VehicleEngine>());
+        Assert.Equal(VehicleTraction.Size, Marshal.SizeOf<VehicleTraction>());
         Assert.Equal(default, DriveTelemetry.Read(name));
         using var map = MemoryMappedFile.CreateNew(name, DriveTelemetry.Size);
         using var view = map.CreateViewAccessor();
@@ -762,7 +801,9 @@ public class ForceFeedbackTests
         Assert.Equal(default, DriveTelemetry.Read(name));
         view.Write(0, 2UL);
         view.Write(68, 1u);
-        Assert.Equal(2UL, DriveTelemetry.Read(out var legacy, out var missing, name).Sequence);
+        Assert.Equal(2UL, DriveTelemetry.Read(out var legacy, out var missing, out var engine, out var grip, name).Sequence);
+        Assert.Equal(default, grip);
+        Assert.Equal(default, engine);
         Assert.Equal(default, missing);
         Assert.Equal(default, legacy);
     }
@@ -781,7 +822,9 @@ public class ForceFeedbackTests
         try
         {
             Assert.Equal("active", await process.StandardOutput.ReadLineAsync(timeout.Token));
-            var data = DriveTelemetry.Read(out var motion, out var damage, name);
+            var data = DriveTelemetry.Read(out var motion, out var damage, out var engine, out var grip, name);
+            Assert.Equal(new VehicleTraction(VehicleTraction.Protocol, .625f), grip);
+            Assert.Equal(new VehicleEngine(VehicleEngine.Protocol, 4250.5f), engine);
             Assert.Equal(new VehicleDamage(VehicleDamage.Protocol, 1, .75f, 6), damage);
             Assert.True(data.Valid(data.Stamp, Stopwatch.Frequency, -1, 0xABC12345, (uint)process.Id));
             Assert.Equal(42u, data.Frame);
@@ -789,7 +832,9 @@ public class ForceFeedbackTests
             Assert.Equal(new VehicleMotion(VehicleMotion.Protocol, 0, 1, 0, -3.5f, 12, 0, 1), motion);
             process.StandardInput.Write("x");
             Assert.Equal("reset", await process.StandardOutput.ReadLineAsync(timeout.Token));
-            var reset = DriveTelemetry.Read(out var afterReset, out var cleared, name);
+            var reset = DriveTelemetry.Read(out var afterReset, out var cleared, out var stopped, out var lost, name);
+            Assert.Equal(default, lost);
+            Assert.Equal(default, stopped);
             Assert.Equal(default, cleared);
             Assert.True(reset.Sequence > data.Sequence && reset.Active == 0);
             Assert.Equal(default, afterReset);

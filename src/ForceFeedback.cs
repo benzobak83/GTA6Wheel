@@ -42,6 +42,7 @@ internal sealed class FeedbackControls
     private int pending;
     internal volatile bool Requested;
     internal volatile bool Available;
+    internal volatile int Rpm = -1;
     internal volatile RoadSettings Settings = new();
 
     internal void Request(bool enabled) => Interlocked.Exchange(ref pending, enabled ? 1 : -1);
@@ -125,10 +126,11 @@ internal sealed class ForceFeedback : IDisposable
         // Only the terminal consumes these keys. In-game digits remain game controls.
         if (terminal && Console.KeyAvailable) TerminalKey(Console.ReadKey(intercept: true).KeyChar);
         if (device == null) return;
-        var data = DriveTelemetry.Read(out var motion, out var damage);
+        var data = DriveTelemetry.Read(out var motion, out var damage, out var engine, out var traction);
         uint foreground = GetWindowThreadProcessId(GetForegroundWindow(), out var pid) == 0 ? 0 : pid;
         bool disable = GetAsyncKeyState(0x78) < 0;
-        Update(data, reading, stamp, session, profile, foreground, disable, motion: motion, damage: damage);
+        Update(data, reading, stamp, session, profile, foreground, disable,
+            motion: motion, damage: damage, engine: engine, traction: traction);
     }
 
     internal void ApplyControls()
@@ -140,7 +142,8 @@ internal sealed class ForceFeedback : IDisposable
     }
 
     internal void Update(DriveTelemetry data, Reading wheel, long stamp, long session, uint profile,
-        uint foreground, bool f9, long? timestamp = null, VehicleMotion motion = default, VehicleDamage damage = default)
+        uint foreground, bool f9, long? timestamp = null, VehicleMotion motion = default, VehicleDamage damage = default,
+        VehicleEngine engine = default, VehicleTraction traction = default)
     {
         if (device == null) return;
         if (device.PumpMessages() || (f9 && Enabled))
@@ -187,7 +190,7 @@ internal sealed class ForceFeedback : IDisposable
         double kph = data.Mps * 3.6;
         double rate = starting ? 0 : (wheel.Steering - angle) * frequency / dt;
         ForceCommand force = starting ? default :
-            road.Sample(wheel.Steering, rate, data.Mps, data.Stamp, limit, motion, damage, now);
+            road.Sample(wheel.Steering, rate, data.Mps, data.Stamp, limit, motion, damage, now, engine, wheel.Gas, wheel.Brake);
         if (!starting)
         {
             double slide = road.Chassis.Slide * road.Settings.Slide / 100;
@@ -206,6 +209,7 @@ internal sealed class ForceFeedback : IDisposable
             lastRenewal = now;
             angle = wheel.Steering;
             Enabled = true;
+            if (controls != null) controls.Rpm = engine.Valid ? (int)Math.Round(engine.Rpm) : -1;
             Status = road.Chassis.Available ? Localize("FFB ВКЛ · Road активен, движение кузова.") :
                 Localize("FFB ВКЛ · Road активен, скорость и руль.");
             double age = (now - data.Stamp) * 1000.0 / frequency;
@@ -215,6 +219,8 @@ internal sealed class ForceFeedback : IDisposable
             row += FormattableString.Invariant($",{(c.Available ? 1 : 0)},{c.Forward:F4},{c.Side:F4},{c.Yaw:F4},{c.LateralG:F4},{c.VerticalG:F4},{c.Contact:F3},{c.Slip:F4},{c.Target:F4},{c.Slide:F4},{motion.Fx},{motion.Fy},{motion.Fz},{motion.Vx},{motion.Vy},{motion.Vz},{motion.AllWheels}");
             var e = road.Effects;
             row += FormattableString.Invariant($",{(damage.Valid ? damage.Collision : -1)},{(damage.Valid ? damage.Health : -1):F5},{(damage.Valid ? damage.Tyres : -1)},{e.Hit:F5},{e.Surface:F5},{e.Flat:F5},{e.Pull:F5},{force.Detail}");
+            row += FormattableString.Invariant($",{(engine.Valid ? engine.Rpm : -1):F1},{road.Engine.Vibration:F5},{road.Engine.Shift:F5}");
+            row += FormattableString.Invariant($",{(traction.Valid ? traction.Value : -1):F5},{c.Understeer:F5}");
             log.WriteLine(row);
         }
         catch (Exception ex) when (ex is SharpGenException or IOException or InvalidOperationException)
@@ -228,6 +234,7 @@ internal sealed class ForceFeedback : IDisposable
         if (device == null) return;
         previous = default;
         road.Reset();
+        if (controls != null) controls.Rpm = -1;
         wheelTime = lastRenewal = lastStart = validSince = 0;
         lastCommand = 0;
         mixer = default;
@@ -259,6 +266,7 @@ internal sealed class ForceFeedback : IDisposable
         {
             controls.TakeRequest();
             controls.Requested = false;
+            controls.Rpm = -1;
         }
         var owned = device;
         device = null;

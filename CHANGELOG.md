@@ -2,7 +2,15 @@
 
 [Русская версия](CHANGELOG.ru.md)
 
-## 0.13.0
+## 0.13.0 · Build 2 (0.13.0.2)
+
+- **Drive** shows connected devices, steering angle while driving and RPM with FFB active. Adjust nine effects and toggle dynamic FOV here. Click the angle range to open the camera settings.
+- **Understeer** reduces centering force as the car runs wide. **Slide** stays independent. **Engine** follows RPM and **Shifts** adds a short pulse on a suspected upshift. For both RPM effects, choose **Vodka plugin → Update**.
+- **Tune vibration** lets you set strength and frequency at idle and 7000 RPM, plus bump strength and threshold. All six settings take effect immediately and save automatically.
+- Under **Wheel and pedals → Buttons and FFB…**, press a wheel button to highlight its action. Swap or move an assigned button. **Esc** cancels capture, **Ctrl+Z** undoes a change and **Ctrl+S** saves the layout.
+- The driving log now includes RPM, engine and shift feedback, a traction reading and estimated understeer.
+
+## 0.13.0 · Original build
 
 First standard Windows x64 release. The game code is unchanged from 0.13.0-preview. The ZIP includes a revised setup guide, an FFB simulation graph and a wheel compatibility table. OpenTrack remains experimental.
 

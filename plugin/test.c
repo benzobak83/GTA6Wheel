@@ -16,6 +16,10 @@ static bool short_vector;
 static int motion_reads;
 static int mock_class = 1, mock_car, model_checks;
 static bool bad_damage;
+static int engine_running = 1, rpm_reads;
+static float engine_rpm = 4250.5f;
+static int traction_reads;
+static float wheel_traction = .625f;
 static uint64_t mock_model = 0xFEED12341234;
 static float camera_yaw, camera_pitch;
 static float nose[3] = {0, 1, 0};
@@ -121,6 +125,22 @@ static vise_status_t native(void *u, uint64_t hash, vise_native_ctx_v1 *c)
         r[0] = mock_car;
         break;
     case 0x5ACC207E04945AEF: r[0] = 0x41200000; break;
+    case 0xD33613CFE552CF8AULL:
+        CHECK(c->arg_count == 2 && a[0] == 20 && a[1] == 21);
+        if (engine_running < 0) return VISE_ERR_UNAVAILABLE;
+        r[0] = engine_running;
+        break;
+    case 0x44D7211106D733B8ULL:
+        CHECK(c->arg_count == 2 && a[0] == 20 && a[1] == 21);
+        traction_reads++;
+        if (wheel_traction < 0) return VISE_ERR_UNAVAILABLE;
+        memcpy(r, &wheel_traction, sizeof wheel_traction);
+        break;
+    case 0xC69FD0AC27EBDCDCULL:
+        CHECK(c->arg_count == 2 && a[0] == 20 && a[1] == 21 && engine_running == 1);
+        rpm_reads++;
+        memcpy(r, &engine_rpm, sizeof engine_rpm);
+        break;
     case 0x38B06F0020E78AE1ULL:
         CHECK(c->arg_count == 2 && a[0] == 20 && a[1] == 21);
         r[0] = bad_damage ? 2 : 1;
@@ -290,6 +310,8 @@ static void telemetry_test(void)
     CHECK(telemetry->mps == 2 && telemetry->bridge == 77 && telemetry->profile == 123 &&
           telemetry->trip == d.trip.started && telemetry->game == 900);
     Telemetry old = *telemetry;
+    CHECK(old.engine.magic == 0x314D5052 && old.engine.rpm == 4250.5f && rpm_reads == 1);
+    CHECK(old.traction.magic == 0x31435254 && old.traction.value == .625f && traction_reads == 1);
     CHECK(old.damage.magic == 0x31474D44 && old.damage.tyres == 6 &&
           old.damage.collision == 1 && old.damage.health == .75f);
     bad_damage = true;
@@ -301,12 +323,34 @@ static void telemetry_test(void)
     f.frame--;
     CHECK(!strcmp(advance(&d, &f), "active"));
     publish(&d, f.measured, 3);
-    CHECK(!memcmp(&old, telemetry, sizeof old) && motion_reads == 1);
+    CHECK(!memcmp(&old, telemetry, sizeof old) && motion_reads == 1 && rpm_reads == 1);
+    CHECK(traction_reads == 1);
+    wheel_traction = NAN;
+    CHECK(!sample_traction(f.vehicle).magic);
+    wheel_traction = 1.1f;
+    CHECK(!sample_traction(f.vehicle).magic);
+    wheel_traction = -1;
+    CHECK(!sample_traction(f.vehicle).magic);
+    wheel_traction = 0;
+    CHECK(sample_traction(f.vehicle).magic == 0x31435254);
+    wheel_traction = .625f;
+    engine_running = 0;
+    Engine stopped = sample_engine(f.vehicle);
+    CHECK(stopped.magic == 0x314D5052 && stopped.rpm == 0 && rpm_reads == 1);
+    engine_running = -1;
+    CHECK(!sample_engine(f.vehicle).magic);
+    engine_running = 1;
+    engine_rpm = NAN;
+    CHECK(!sample_engine(f.vehicle).magic);
+    engine_rpm = -1;
+    CHECK(!sample_engine(f.vehicle).magic);
+    engine_rpm = 4250.5f;
     failed_axis = THROTTLE;
     advance(&d, &f);
     publish(&d, f.measured, 4);
     CHECK(!telemetry->active && !telemetry->stamp && !(telemetry->sequence & 1) &&
-          !telemetry->motion.magic && !telemetry->damage.magic);
+          !telemetry->motion.magic && !telemetry->damage.magic && !telemetry->engine.magic &&
+          !telemetry->traction.magic);
     failed_axis = 0;
     advance(&d, &f);
     advance(&d, &f);
@@ -1063,6 +1107,8 @@ static void log_test(void)
     CHECK(n && n < MAX_PATH - 30);
     CHECK(SetEnvironmentVariableW(L"LOCALAPPDATA", root));
     motion_reads = 0;
+    rpm_reads = 0;
+    traction_reads = 0;
     telemetry_test();
     record(&summary, "test");
     CHECK(strstr(message, "write failed"));

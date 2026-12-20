@@ -11,7 +11,7 @@
 #include "wheel_pad.h"
 
 #define VIEW(s) (vise_str_view_t){s, sizeof(s)-1}
-#define VERSION_STRING "0.13.0-opentrack"
+#define VERSION_STRING "0.13.0.2"
 #ifdef GTA6WHEEL_MOCK
 #define BRIDGE "Local\\GTA6Wheel.Mock.S2.v1"
 #define TELEMETRY "Local\\GTA6Wheel.Mock.S3.v1"
@@ -53,6 +53,16 @@ typedef struct {
     int32_t tyres; // FL, FR, RL, RR in bits 0..3. -1 means unavailable.
 } Damage;
 static Damage sample_damage(Entity vehicle);
+typedef struct {
+    uint32_t magic;
+    float rpm; // 0 when stopped. Missing data clears the entire extension.
+} Engine;
+static Engine sample_engine(Entity vehicle);
+typedef struct {
+    uint32_t magic;
+    float value;
+} Traction;
+static Traction sample_traction(Entity vehicle);
 
 // DriveTelemetry.cs reads this independent, single-writer mapping. A new
 // plugin lifetime gets its own QPC epoch, even on reload in the same process.
@@ -69,9 +79,13 @@ typedef struct {
     Damage damage;
     uint32_t pose_magic;
     int32_t pose_status;
+    Engine engine;
+    Traction traction;
 } Telemetry;
 _Static_assert(offsetof(Telemetry, motion) == 80 && offsetof(Telemetry, damage) == 112 &&
-               offsetof(Telemetry, pose_magic) == 128 && sizeof(Telemetry) == 136, "S3T1 + MOT1 + DMG1 + POS1");
+               offsetof(Telemetry, pose_magic) == 128 && offsetof(Telemetry, engine) == 136 &&
+               offsetof(Telemetry, traction) == 144 && sizeof(Telemetry) == 152,
+               "S3T1 + MOT1 + DMG1 + POS1 + RPM1 + TRC1");
 static int32_t pose_status;
 static HANDLE channel;
 static Telemetry *telemetry;
@@ -115,6 +129,8 @@ static void publish(const Drive *d, int64_t measured, float mps)
         value.mps = mps;
         value.motion = sample_motion(d->trip.vehicle);
         value.damage = sample_damage(d->trip.vehicle);
+        value.engine = sample_engine(d->trip.vehicle);
+        value.traction = sample_traction(d->trip.vehicle);
     }
     InterlockedIncrement64((volatile LONG64 *)&telemetry->sequence);
     memcpy(&telemetry->magic, &value.magic, sizeof value - sizeof value.sequence);
@@ -230,6 +246,32 @@ static int scalar(uint64_t hash, unsigned count, const uint64_t *args)
 }
 
 #include "fov.h"
+
+// _GET_VEHICLE_WHEEL_TRACTION on 1.0.2.1 aggregates the whole vehicle.
+// Log it for comparison only. Zero is ambiguous, even with a valid handle.
+static Traction sample_traction(Entity vehicle)
+{
+    uint64_t args[] = {vehicle.a, vehicle.b}, value;
+    if (!exists(vehicle) || !invoke(0x44D7211106D733B8ULL, 2, args, 1, &value)) return (Traction){0};
+    Traction t = {.magic=0x31435254}; // TRC1
+    memcpy(&t.value, &value, sizeof t.value);
+    return t.value >= 0 && t.value <= 1 ? t : (Traction){0};
+}
+
+// VISE v0.9.1 engine_audio.hpp: on 1.0.2.1 GET_VEHICLE_ENVEFF_SCALE
+// returns average engine speed in RPM. Gate it even during spin-down.
+static Engine sample_engine(Entity vehicle)
+{
+    if (!exists(vehicle)) return (Engine){0};
+    uint64_t args[] = {vehicle.a, vehicle.b}, value;
+    int running = scalar(0xD33613CFE552CF8AULL, 2, args); // GET_IS_VEHICLE_ENGINE_RUNNING
+    Engine engine = {.magic=0x314D5052}; // RPM1
+    if (running == 0) return engine;
+    if (running != 1 || !invoke(0xC69FD0AC27EBDCDCULL, 2, args, 1, &value)) return (Engine){0};
+    memcpy(&engine.rpm, &value, sizeof engine.rpm);
+    if (!(engine.rpm >= 0 && engine.rpm <= 20000)) return (Engine){0};
+    return engine;
+}
 
 // Read-only game telemetry. Treat unknown channels as missing, never as damage.
 static Damage sample_damage(Entity vehicle)

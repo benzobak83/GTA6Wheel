@@ -5,20 +5,19 @@ namespace GTA6Wheel.Launcher;
 internal sealed partial class MainForm
 {
     private volatile FovProfile lens = FovProfile.Load(Program.DataDirectory());
+    private readonly SwitchBox driveFov = new(Localize("Динамический FOV"));
+    private readonly Button fovSummary = new() { AccessibleName = Localize("Настройка FOV") };
 
     private Control FovPanel()
     {
-        var enabled = new CheckBox { Text = Localize("Динамический FOV"), AutoSize = true,
-            Checked = lens.Enabled, Margin = new Padding(3, 10, 8, 3) };
+        var enabled = new SwitchBox(Localize("Динамический FOV"));
         var summary = TextLabel("");
         summary.Margin = new Padding(3, 10, 8, 3);
-        var edit = new Button { Text = Localize("Настроить…") };
         var reset = new Button { Text = Localize("По умолчанию") };
         var apply = new Button { Text = Localize("Применить") };
-        StyleButton(edit);
-        StyleButton(reset);
-        StyleButton(apply, primary: true);
-        var fields = new TableLayoutPanel { ColumnCount = 4, AutoSize = true, Visible = false,
+        Vice.StyleButton(reset);
+        Vice.StyleButton(apply, primary: true);
+        var fields = new TableLayoutPanel { ColumnCount = 4, AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink };
         NumericUpDown Field(string title, int min, int max, int step)
         {
@@ -37,7 +36,8 @@ internal sealed partial class MainForm
         fields.Controls.Add(actions);
         fields.SetColumnSpan(actions, 4);
         var help = TextLabel(Localize("В салоне удерживайте Share и нажимайте крестовину или стрелки клавиатуры. Также работает Ctrl со стрелками. ↑/↓ меняют угол на 2°, ← возвращает вид Vodka, → восстанавливает профиль. Короткое нажатие Share меняет камеру."));
-        help.MaximumSize = new Size(550, 0);
+        help.MaximumSize = new Size(680, 0);
+        help.ForeColor = Vice.Muted;
         fields.Controls.Add(help);
         fields.SetColumnSpan(help, 4);
         void Fill(FovProfile value)
@@ -53,15 +53,12 @@ internal sealed partial class MainForm
         void Summary()
         {
             stockHelp.Visible = !lens.Enabled;
-            edit.Visible = lens.Enabled;
-            if (!lens.Enabled)
-            {
-                fields.Visible = false;
-                edit.Text = Localize("Настроить…");
-            }
+            enabled.Checked = driveFov.Checked = lens.Enabled;
             summary.Text = lens.Enabled
             ? LocalizeFormat($"{lens.Base}° → {lens.Peak}°  ·  {lens.StartKmh}–{lens.EndKmh} км/ч")
             : Localize("Обзор Vodka");
+            fovSummary.Text = summary.Text + "   ›";
+            fovSummary.AccessibleDescription = summary.Text;
         }
         bool Save(FovProfile next)
         {
@@ -80,25 +77,18 @@ internal sealed partial class MainForm
             Summary();
             return true;
         }
-        enabled.CheckedChanged += (_, _) =>
+        void Toggle(object? sender, EventArgs e)
         {
-            if (lens.Enabled != enabled.Checked && !Save(lens with { Enabled = enabled.Checked }))
-                enabled.Checked = lens.Enabled;
-        };
-        edit.Click += (_, _) =>
-        {
-            if (!fields.Visible) Fill(lens);
-            fields.Visible = !fields.Visible;
-            edit.Text = fields.Visible ? Localize("Свернуть") : Localize("Настроить…");
-        };
-        apply.Click += (_, _) =>
-        {
-            if (Save(new(enabled.Checked, (int)low.Value, (int)high.Value, (int)startAt.Value,
-                (int)endAt.Value, (int)smooth.Value)))
-                edit.PerformClick();
-        };
+            if (sender is CheckBox source && source.Checked != lens.Enabled &&
+                !Save(lens with { Enabled = source.Checked })) Summary();
+        }
+        enabled.CheckedChanged += Toggle;
+        driveFov.CheckedChanged += Toggle;
+        apply.Click += (_, _) => Save(new(enabled.Checked, (int)low.Value, (int)high.Value,
+            (int)startAt.Value, (int)endAt.Value, (int)smooth.Value));
         reset.Click += (_, _) => Fill(new());
+        Fill(lens);
         Summary();
-        return Section(Localize("Вид из салона"), Row(enabled, summary, edit), stockHelp, fields);
+        return Section(Localize("Вид из салона"), Row(enabled, summary), stockHelp, fields);
     }
 }

@@ -42,6 +42,19 @@ public class DriveBridgeTests
     private readonly string name = $@"Local\GTA6Wheel.Test.{Guid.NewGuid():N}";
 
     [Fact]
+    public void LauncherShowsPhysicalAngleAndClearsFailedSample()
+    {
+        using var bridge = new DriveBridge(Kit(), name, drive: true);
+        Assert.Null(bridge.SteeringDegrees);
+        bridge.Publish(() => [250, 0, 1000]);
+        Assert.Equal(-225, bridge.SteeringDegrees);
+        bridge.Publish(() => [1000, 0, 1000]);
+        Assert.Equal(450, bridge.SteeringDegrees);
+        Assert.Throws<InvalidDataException>(() => bridge.Publish(() => []));
+        Assert.Null(bridge.SteeringDegrees);
+    }
+
+    [Fact]
     public void DrivingWithoutTrackerClearsPoseEvenIfPreviousAnglesRemain()
     {
         using var driver = new DriveBridge(Kit(), name, drive: true, buttons: () => 0);

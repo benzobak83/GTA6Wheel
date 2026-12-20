@@ -108,10 +108,38 @@ public class RoadEffectsTests
     }
 
     [Fact]
+    public void SmallMeasuredRippleProducesOneBalancedPulseAndRespectsSlider()
+    {
+        var road = new RoadFeedback(1000);
+        var m = Straight() with { Vz = .05f * 9.81f * .035f };
+        road.Sample(0, 0, 20, 100, 10000, Straight(), Intact);
+        int Sample(int ms) => road.Sample(0, 0, 20, 135, 10000, m, Intact, 135 + ms).Detail;
+        Assert.Equal(0, Sample(0));
+        int peak = Sample(25);
+        Assert.InRange(peak, -165, -160);
+        road.Settings.Vibration = 0;
+        Assert.Equal(0, Sample(30));
+        road.Settings.Vibration = 50;
+        Assert.InRange(Sample(75), 80, 83);
+        Assert.Equal(0, Sample(100));
+    }
+
+    [Fact]
+    public void SmoothRoadAndSubThresholdNoiseStaySilent()
+    {
+        var road = new RoadFeedback(1000);
+        for (int i = 1; i <= 30; i++)
+        {
+            var m = Straight() with { Vz = i % 2 * .002f };
+            Assert.Equal(0, road.Sample(0, 0, 20, i * 35, 10000, m, Intact).Detail);
+        }
+    }
+
+    [Fact]
     public void SettingsCanMuteEachEffectWithoutChangingTheLimit()
     {
         var road = new RoadFeedback(1000);
-        foreach (char key in "mdsbvi")
+        foreach (char key in "mdsbviegu")
             for (int i = 0; i < 4; i++) Assert.True(road.Settings.Change(key));
         Assert.False(road.Settings.Change('1'));
         var damage = Intact with { Collision = 1, Health = .8f, Tyres = 1 };

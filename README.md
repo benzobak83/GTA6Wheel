@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/benzobak83/GTA6Wheel/releases/download/v0.13.0/GTA6Wheel-0.13.0-win-x64.zip">Download for Windows x64</a></strong> ·
+  <strong><a href="https://github.com/benzobak83/GTA6Wheel/releases/download/v0.13.0/GTA6Wheel-0.13.0.2-win-x64.zip">Download for Windows x64</a></strong> ·
   <a href="#installation">Installation</a> ·
   <a href="#wheel-compatibility">Wheel compatibility</a> ·
   <a href="https://github.com/benzobak83/GTA6Wheel/releases/tag/v0.13.0">Release notes</a> ·
@@ -13,7 +13,7 @@
 **GTA6Wheel** is a steering wheel and pedals mod for GTA 6 (Grand Theft Auto VI) on Windows. It turns vehicle telemetry into **force feedback (FFB)** so you can feel the front end push wide, catch a slide or tell which front tire just blew.
 
 <p align="center">
-  <strong>6</strong> adjustable FFB effects &nbsp; · &nbsp; <strong>40°–2160°</strong> wheel rotation &nbsp; · &nbsp; <strong>90°–110°</strong> default cockpit FOV
+  <strong>9</strong> adjustable FFB effects &nbsp; · &nbsp; <strong>40°–2160°</strong> wheel rotation &nbsp; · &nbsp; <strong>90°–110°</strong> default cockpit FOV
 </p>
 
 ## Catch a slide through the wheel
@@ -37,7 +37,7 @@ GTA6Wheel estimates steering load from speed and steering angle, then uses chass
 
 For the graph, feed `RoadFeedback.Sample` and `ForceMixer.Mix` a sample every 10 ms for 4 seconds. Keep speed at 10 m/s, steering and steering rate at zero, heading along +Y and all wheels grounded. Set lateral velocity to `3 × sin(2π × (t − 0.5) / 3)` m/s from 0.5 to 3.5 s and zero elsewhere. Use positive forward velocity to keep total speed constant. The simulation uses the full DirectInput range without connecting a motor.
 
-[Force model](https://github.com/benzobak83/GTA6Wheel/blob/v0.13.0/src/RoadFeedback.cs) · [Chassis motion](https://github.com/benzobak83/GTA6Wheel/blob/v0.13.0/src/VehicleMotion.cs) · [Road effects](https://github.com/benzobak83/GTA6Wheel/blob/v0.13.0/src/RoadEffects.cs)
+[Force model](https://github.com/benzobak83/GTA6Wheel/blob/main/src/RoadFeedback.cs) · [Chassis motion](https://github.com/benzobak83/GTA6Wheel/blob/main/src/VehicleMotion.cs) · [Road effects](https://github.com/benzobak83/GTA6Wheel/blob/main/src/RoadEffects.cs)
 
 </details>
 
@@ -58,10 +58,12 @@ Use a **DirectInput** wheel with pedals plugged into the base or a separate USB 
 
 ## Installation
 
+<img src="docs/readme/launcher-en.png" width="100%" alt="Drive tab with nine FFB sliders and the dynamic FOV switch">
+
 **Requirements** · Windows x64, GTA VI 1.0.2.1 in offline story mode, VODKA with [VISE](https://github.com/letilav0/VISE/releases) (ABI 1.5 or later in the 1.x series).
 
-1. **Connect.** Close the game, plug in your wheel and pedals, [download the ZIP](https://github.com/benzobak83/GTA6Wheel/releases/download/v0.13.0/GTA6Wheel-0.13.0-win-x64.zip) and extract it to a new folder. Run **Start.cmd**.
-2. **Calibrate.** Click **Calibrate**, follow the prompts and click **Save**. Under **Vodka plugin**, click **Install** and select the folder containing `vodka.exe`.
+1. **Connect.** Close the game, plug in your wheel and pedals, [download the ZIP](https://github.com/benzobak83/GTA6Wheel/releases/download/v0.13.0/GTA6Wheel-0.13.0.2-win-x64.zip) and extract it to a new folder. Run **Start.cmd**.
+2. **Calibrate.** Open **Wheel and pedals → Calibrate**, follow the prompts and click **Save**. Under **Vodka plugin**, click **Install** and select the folder containing `vodka.exe`. If the plugin is already installed, click **Update**. Engine and shift effects require the plugin from build 0.13.0.2.
 3. **Start at 1% FFB strength.** Click **Start driving**, leave the launcher open and start story mode through VODKA. Release both pedals before taking the driver’s seat or returning from pause or Alt+Tab.
 
 > **Check the force direction before driving.** With the car stopped, turn the wheel slightly. If it pulls away from center, press **F9** to cut force and stop the session. Toggle **Invert FFB force** under **Buttons and FFB…**, save and repeat at 1%. F9 leaves steering and pedals active.
@@ -82,7 +84,7 @@ Next time, open **Start.cmd → Start driving**. Your calibration is saved.
 <details>
 <summary><strong>Assign buttons and use the phone</strong></summary>
 
-Open **Buttons and FFB…**, choose an action and press a wheel button. Click **Save**. The T300RS comes with a default layout.
+Open **Wheel and pedals → Buttons and FFB…**. Press a wheel button to highlight its action. To change a binding, select the action first, then press the desired wheel button. If the button is in use, you can swap assignments or move it. **Esc** cancels capture and **Ctrl+Z** undoes a change. Click **Save**. The T300RS comes with a default layout.
 
 | Action | T300RS |
 | --- | --- |
@@ -101,7 +103,7 @@ Release both pedals after leaving the vehicle. On foot, throttle moves you forwa
 
 Dynamic FOV activates when GTA6Wheel detects compatible camera code in Vodka. Tap **Share** (under 0.4 s) or press **F7** for first person. GTA6Wheel adjusts the native lens. The game controls seating position, clipping and steering wheel placement.
 
-Use **Cockpit view → Dynamic FOV → Configure…** to adjust horizontal angles at 16:9. By default the view widens smoothly from 90° to 110° between 20 and 160 km/h. Increase smoothing (default 350 ms) for slower changes. **Apply** saves `%LOCALAPPDATA%\GTA6Wheel\fov-native.json` and updates the running bridge.
+Toggle **Dynamic FOV** on the **Drive** tab. Click the range beside the switch to open **Camera → Cockpit view** and adjust the horizontal angles at 16:9, start and end speeds, and smoothing. By default the view widens smoothly from 90° to 110° between 20 and 160 km/h. Increase smoothing (default 350 ms) for slower changes. **Apply** saves `%LOCALAPPDATA%\GTA6Wheel\fov-native.json` and updates the running bridge.
 
 Hold **Share** and press the D-pad or keyboard arrows, or use **Ctrl + arrow**. ↑/↓ temporarily change the angle by 2° within 70–120°, ← restores the Vodka setting, and → restores the saved profile without trim.
 
@@ -114,7 +116,13 @@ The plugin verifies the Vodka build and adjusts the native FOV scale in process 
 
 With the car stationary and strength at **1%**, turn the wheel slightly. If it pulls away from center, press **F9** and stop wheel input. Under **Buttons and FFB…**, toggle **Invert FFB force**, save and repeat the test at 1%.
 
-**F9** turns off force feedback while keeping wheel input active. Click **Enable FFB** to restore it. Adjust centering, damping, low forces, slide, vibration and impacts separately by clicking each effect button to change its strength in 25% steps.
+**F9** turns off force feedback while keeping wheel input active. Click **Enable FFB** to restore it. Use the sliders to change individual effects in 25% steps. Adjust overall strength in 1% steps before starting. Use the arrow keys for precise changes.
+
+**Understeer** lightens the wheel when the car keeps turning less than expected for the steering angle and speed. Try the same corner at 100% and 0% to compare. **Slide** separately adjusts countersteer when the rear steps out.
+
+**Engine** adds a light vibration at idle that gets faster and stronger as RPM rises. **Shifts** adds a short pulse when RPM drops sharply under throttle, suggesting an upshift. Both effects require the updated plugin. With FFB active, the launcher shows RPM below the Shifts slider. A dash means the reading is unavailable.
+
+Open **Drive → Tune vibration** to adjust strength and frequency at idle and at 7000 RPM, plus bump strength and threshold. Lower the threshold to feel smaller bumps. These six settings save automatically. Click **Defaults** to restore the original values.
 
 Force feedback requires the X steering axis and driver support for ConstantForce. Other setups can still use the wheel and pedals without force feedback.
 

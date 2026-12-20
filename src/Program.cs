@@ -54,7 +54,7 @@ internal static class Program
                 var validated = store.Load(current);
                 var lens = FovProfile.Load(DataDirectory());
                 using var bridge = new DriveBridge(validated, drive: args[0] != "--bridge", buttons: () => wheel.Buttons, fov: () => lens);
-                if (withForce) Console.WriteLine(Localize("FFB Road · заносы, неровности, удары и повреждения."));
+                if (withForce) Console.WriteLine(Localize("FFB Road · двигатель, передачи, заносы, неровности, удары и повреждения."));
                 bool interactive = withForce && !Console.IsInputRedirected && !Console.IsOutputRedirected;
                 int limit = interactive ? ChooseLimit(Prompt) : 0;
                 var read = wheel.StartPolling();
@@ -150,7 +150,7 @@ internal static class Program
             string path = Path.Combine(directory, $"force-road-{DateTime.UtcNow:yyyyMMdd-HHmmss-fffffff}.csv");
             log = new StreamWriter(new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read));
             log.WriteLine("utc,qpc,hz,game,bridge,trip,profile,frame,kmh,steering,centering,damping,command,limit,ageMs,driverCommand" +
-                ",motion,forwardMps,sideMps,yawRadSec,lateralG,verticalG,contact,slipRad,target,slide,fx,fy,fz,vx,vy,vz,allWheels,collision,bodyHealth,tyres,hit,surface,flat,pull,detail");
+                ",motion,forwardMps,sideMps,yawRadSec,lateralG,verticalG,contact,slipRad,target,slide,fx,fy,fz,vx,vy,vz,allWheels,collision,bodyHealth,tyres,hit,surface,flat,pull,detail,rpm,engine,shift,traction,understeer");
             log.Flush();
             int selected = limit == 0 ? DefaultLimit : limit;
             if (stop is null)

@@ -47,6 +47,7 @@ internal sealed class DeviceForm : Form
         CancelButton = cancel;
         AcceptButton = save;
         save.DialogResult = DialogResult.OK;
+        Vice.ThemeDialog(this);
         Fill(choice);
         wheel.SelectedIndexChanged += (_, _) => Preview();
         pedals.SelectedIndexChanged += (_, _) => Preview();

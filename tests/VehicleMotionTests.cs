@@ -71,6 +71,89 @@ public class VehicleMotionTests
     }
 
     [Fact]
+    public void UndersteerUnloadsOnlyAfterSustainedShortfallAndRecoversWithGrip()
+    {
+        var road = new RoadFeedback(1000);
+        var baseline = new RoadFeedback(1000);
+        for (int i = 0; i < 4; i++) Assert.True(baseline.Settings.Change('U'));
+        Assert.Equal(0, baseline.Settings.Understeer);
+        double heading = 0;
+        for (int n = 1; n <= 90; n++)
+        {
+            // About 0.98 g requested. The car initially responds at 0.2 g.
+            heading += (n <= 40 ? .10 : .48) * .02;
+            var m = Motion(heading, 20, 0);
+            var sample = road.Sample(.25, .2, 20, 20*n, 7500, m);
+            var normal = baseline.Sample(.25, .2, 20, 20*n, 7500, m);
+            Assert.Equal(normal.Damping, sample.Damping);
+            Assert.Equal(normal.Detail, sample.Detail);
+            Assert.True(sample.Centering < 0);
+            Assert.InRange(sample.Centering / normal.Centering, .65, 1);
+            if (n <= 6) Assert.Equal(normal, sample);
+            if (n == 40) Assert.InRange(sample.Centering / normal.Centering, .65, .66);
+        }
+        Assert.InRange(road.Chassis.Understeer, 0, .005);
+    }
+
+    [Theory]
+    [InlineData(-1, 10)]
+    [InlineData(1, 20)]
+    [InlineData(-1, 35)]
+    [InlineData(1, 50)]
+    public void FrontWashoutIsFrameBasedAndClearsOnReversal(int direction, int interval)
+    {
+        var road = new RoadFeedback(1000);
+        var m = Motion(1.7, 20, 0);
+        int stamp = 0;
+        while (stamp < 350)
+        {
+            stamp += interval;
+            road.Sample(.35 * direction, 0, 20, stamp, 7500, m);
+        }
+        double level = road.Chassis.Understeer;
+        Assert.InRange(level, .84, .97);
+        for (int i = 0; i < 10; i++)
+            road.Sample(.35 * direction, 0, 20, stamp, 7500, m, timestamp: stamp+i);
+        Assert.Equal(level, road.Chassis.Understeer);
+        road.Sample(-.35 * direction, 0, 20, stamp+interval, 7500, m);
+        Assert.Equal(0, road.Chassis.Understeer);
+    }
+
+    [Fact]
+    public void NoUndersteerDuringRearSlideLossOfGroundCollisionOrInvalidMotion()
+    {
+        var straight = Motion(0, 20, 0);
+        foreach (var m in new[] { Motion(0, 18, 6), Motion(0, 20, 0, 0), Motion(0, 20, 0, -1),
+            Motion(0, -20, 0), Motion(0, 7, 0), default, straight with { Vx = float.NaN }, straight })
+        {
+            var road = new RoadFeedback(1000);
+            for (int i = 1; i <= 30; i++) road.Sample(.4, 0, 20, i * 20, 7500, straight);
+            Assert.True(road.Chassis.Understeer > .9);
+            var damage = m == straight ? new VehicleDamage(VehicleDamage.Protocol, 1, 1, 0) : default;
+            double speed = m.Vy == 7 ? 7 : m.Vx == 6 ? Math.Sqrt(360) : 20;
+            for (int i = 31; i <= 65; i++)
+            {
+                road.Sample(.4, 0, speed, i * 20, 7500, m, damage);
+                Assert.Equal(0, road.Chassis.Understeer);
+            }
+        }
+    }
+
+    [Fact]
+    public void NormalCornerAndCountersteerDoNotTriggerUndersteer()
+    {
+        foreach (double steering in new[] { .25, -.25 })
+        {
+            var road = new RoadFeedback(1000);
+            for (int n = 1; n <= 60; n++)
+            {
+                road.Sample(steering, 0, 20, n * 20, 7500, Motion(n * .01, 20, 0));
+                Assert.Equal(0, road.Chassis.Understeer);
+            }
+        }
+    }
+
+    [Fact]
     public void BumpChangesExistingLoadOnlyOncePerFrame()
     {
         var road = new RoadFeedback(1000);

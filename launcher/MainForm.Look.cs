@@ -9,10 +9,7 @@ internal sealed partial class MainForm
     private readonly Button calibrateEyes = new() { Text = Localize("Калибровать глаза…") };
     private readonly Button editLook = new() { Text = Localize("Параметры") };
     private readonly Button saveLook = new() { Text = Localize("Сохранить"), Enabled = false };
-    private readonly CheckBox useLook = new()
-    {
-        Text = Localize("Включать при заезде"), AutoSize = true, Margin = new Padding(12, 10, 0, 0)
-    };
+    private readonly SwitchBox useLook = new(Localize("Включать при заезде"));
     private readonly Label cameraStatus = new() { AutoSize = true, MaximumSize = new Size(565, 0) };
     private readonly TableLayoutPanel lookFields = new()
     {
@@ -27,7 +24,7 @@ internal sealed partial class MainForm
     {
         var defaults = new Button { Text = Localize("По умолчанию") };
         var direct = new Button { Text = Localize("Голова 1:1") };
-        foreach (var button in new[] { setupLook, calibrateEyes, editLook, defaults, direct, saveLook }) StyleButton(button);
+        foreach (var button in new[] { setupLook, calibrateEyes, editLook, defaults, direct, saveLook }) Vice.StyleButton(button);
         foreach (var (key, option) in LookProfile.Options)
         {
             if (key is "horizontal" or "gazeHorizontal") continue;

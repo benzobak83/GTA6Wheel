@@ -3,6 +3,24 @@ using System.Runtime.InteropServices;
 
 namespace GTA6Wheel;
 
+// RPM1 follows the 8-byte POS1 status. Zero means stopped, default means unavailable.
+[StructLayout(LayoutKind.Sequential)]
+internal readonly record struct VehicleEngine(uint Magic, float Rpm)
+{
+    internal const uint Protocol = 0x314D5052;
+    internal const int Offset = 136, Size = 8;
+    internal bool Valid => Magic == Protocol && Rpm is >= 0 and <= 20000;
+}
+
+// TRC1 is diagnostic only. A single reading cannot distinguish the two axles.
+[StructLayout(LayoutKind.Sequential)]
+internal readonly record struct VehicleTraction(uint Magic, float Value)
+{
+    internal const uint Protocol = 0x31435254;
+    internal const int Offset = VehicleEngine.Offset + VehicleEngine.Size, Size = 8;
+    internal bool Valid => Magic == Protocol && Value is >= 0 and <= 1;
+}
+
 // S3T1 in wheel.c, Windows x64. All timestamps use QueryPerformanceCounter.
 [StructLayout(LayoutKind.Sequential)]
 internal readonly record struct DriveTelemetry(
@@ -18,10 +36,16 @@ internal readonly record struct DriveTelemetry(
 
     internal static DriveTelemetry Read(out VehicleMotion motion, string name = Name) => Read(out motion, out _, name);
 
-    internal static DriveTelemetry Read(out VehicleMotion motion, out VehicleDamage damage, string name = Name)
+    internal static DriveTelemetry Read(out VehicleMotion motion, out VehicleDamage damage, string name = Name) =>
+        Read(out motion, out damage, out _, out _, name);
+
+    internal static DriveTelemetry Read(out VehicleMotion motion, out VehicleDamage damage,
+        out VehicleEngine engine, out VehicleTraction traction, string name = Name)
     {
         motion = default;
         damage = default;
+        engine = default;
+        traction = default;
         try
         {
             // Do not pin a mapping after a plugin reload or game crash.
@@ -38,12 +62,20 @@ internal readonly record struct DriveTelemetry(
                 VehicleDamage state = default;
                 if (view.Capacity >= Size + VehicleMotion.Size + VehicleDamage.Size)
                     view.Read(Size + VehicleMotion.Size, out state);
+                VehicleEngine motor = default;
+                if (view.Capacity >= VehicleEngine.Offset + VehicleEngine.Size)
+                    view.Read(VehicleEngine.Offset, out motor);
+                VehicleTraction grip = default;
+                if (view.Capacity >= VehicleTraction.Offset + VehicleTraction.Size)
+                    view.Read(VehicleTraction.Offset, out grip);
                 Thread.MemoryBarrier();
                 if (sequence != 0 && (sequence & 1) == 0 &&
                     sequence == data.Sequence && sequence == view.ReadUInt64(0))
                 {
                     if (data.Active == 1 && extra.Valid(data.Mps)) motion = extra;
                     if (data.Active == 1 && state.Valid) damage = state;
+                    if (data.Active == 1 && motor.Valid) engine = motor;
+                    if (data.Active == 1 && grip.Valid) traction = grip;
                     return data;
                 }
                 Thread.SpinWait(8);

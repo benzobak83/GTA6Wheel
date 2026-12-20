@@ -6,6 +6,7 @@ internal sealed class RoadFeedback(long frequency)
 {
     internal ChassisMotion Chassis { get; } = new();
     internal RoadEffects Effects { get; } = new(frequency);
+    internal EngineEffects Engine { get; } = new(frequency);
     internal RoadSettings Settings { get; set; } = new();
     private long stamp;
     private double speed, acceleration;
@@ -16,21 +17,33 @@ internal sealed class RoadFeedback(long frequency)
         speed = acceleration = 0;
         Chassis.Reset();
         Effects.Reset();
+        Engine.Reset();
     }
 
     internal ForceCommand Sample(double steering, double rate, double mps, long frameStamp, int limit,
-        VehicleMotion motion = default, VehicleDamage damage = default, long? timestamp = null)
+        VehicleMotion motion = default, VehicleDamage damage = default, long? timestamp = null,
+        VehicleEngine engine = default, double gas = 0, double brake = 0)
     {
         long now = timestamp ?? frameStamp;
+        double travel = Math.Max(0, Math.Abs(steering) - .02) / .98;
+        double v = Math.Clamp(mps, 0, 70);
+        double v2 = v * v;
+        // Approximate lateral acceleration in g, with a 2.7 m wheelbase,
+        // 30 degree road wheel lock and steering response falling with speed.
+        double demand = v2 * Math.Tan(travel * Math.PI / 6) / (9.81 * (2.7 + .006 * v2));
         // The game publishes fewer frames than the wheel. Differentiate once
         // per game frame and reject discontinuities (e.g. a teleport or crash).
         if (stamp != frameStamp)
         {
-            double dt = (frameStamp - stamp) / (double)frequency;
+            double dt = stamp == 0 ? 0 : (frameStamp - stamp) / (double)frequency;
             double a = dt > 0 ? (mps - speed) / dt : 0;
-            Chassis.Observe(motion, mps, stamp == 0 ? 0 : dt);
-            Effects.Observe(motion, damage, mps, stamp == 0 ? 0 : dt, now);
-            if (stamp == 0 || dt <= 0 || dt > .1 || Math.Abs(a) > 18)
+            Chassis.Observe(motion, mps, dt);
+            Chassis.ObserveUndersteer(steering, demand, dt, damage.Collision == 1);
+            Effects.Observe(motion, damage, mps, dt, now, Settings.Tuning);
+            bool underPower = gas > .15 && brake < .05 && mps > 3 && a is >= -2 and <= 18 &&
+                damage.Collision != 1 && (motion.Magic != VehicleMotion.Protocol || motion.AllWheels != 0);
+            Engine.Observe(engine, underPower, dt, now);
+            if (dt <= 0 || dt > .1 || Math.Abs(a) > 18)
                 acceleration = 0;
             else
                 acceleration += (Math.Clamp(a, -10, 7) - acceleration) * (1 - Math.Exp(-dt / .18));
@@ -39,13 +52,7 @@ internal sealed class RoadFeedback(long frequency)
         }
 
         int cap = Math.Clamp(limit, 0, ForceFeedback.Ceiling);
-        double travel = Math.Max(0, Math.Abs(steering) - .02) / .98;
-        double v = Math.Clamp(mps, 0, 70);
-        double v2 = v * v;
         double rolling = v2 / (v2 + 9);
-        // Approximate lateral acceleration in g, with a 2.7 m wheelbase,
-        // 30 degree road wheel lock and steering response falling with speed.
-        double demand = v2 * Math.Tan(travel * Math.PI / 6) / (9.81 * (2.7 + .006 * v2));
         double load = 1 - .11 * Math.Clamp(acceleration / 7, -1, 1);
         // A broad peak and gradual falloff model the shortening pneumatic
         // trail. Keep a smaller mechanical contribution near the limit.
@@ -71,11 +78,13 @@ internal sealed class RoadFeedback(long frequency)
         double damping = -cap * ((.13 + .15 * high) * Math.Tanh(.55 * rate) +
             .075 * (1 - rolling) * Math.Tanh(4 * rate) +
             .016 * rolling * Math.Tanh(3 * rate) * Math.Exp(-travel * 10 - 2 * Math.Abs(rate)));
-        (center, damping) = Chassis.Apply(steering, demand, cap, center, damping, Settings.Slide / 100.0);
+        (center, damping) = Chassis.Apply(steering, demand, cap, center, damping,
+            Settings.Slide / 100.0, Settings.Understeer / 100.0);
         center = (center + cap * Effects.Pull) * (Settings.Main / 100.0);
         damping *= Settings.Damping / 100.0;
         int main = (int)Math.Round(Math.Clamp(center + damping, -cap, cap));
-        int detail = (int)Math.Round(cap * Effects.Sample(now, Settings));
+        double vibration = Effects.Sample(now, Settings) + Engine.Sample(now, Settings);
+        int detail = (int)Math.Round(cap * Math.Clamp(vibration, -.08, .08));
         int final = Math.Clamp(main + detail, -cap, cap);
         return new(center, damping, final, final - main);
     }

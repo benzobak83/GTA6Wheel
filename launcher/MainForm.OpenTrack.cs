@@ -29,7 +29,7 @@ internal sealed partial class MainForm
         var webcamActions = Row(setupLook, calibrateEyes, editLook);
         var address = Row(TextLabel("127.0.0.1"), TextLabel(Localize("Порт UDP")), port, testSignal);
         var axes = Row(yawOnly, invertX, invertY);
-        StyleButton(testSignal);
+        Vice.StyleButton(testSignal);
         try
         {
             if (File.Exists(TrackPath) &&
