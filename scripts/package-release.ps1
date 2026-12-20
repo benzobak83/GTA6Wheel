@@ -14,7 +14,7 @@ try {
     $project = Join-Path $root 'launcher\GTA6Wheel.Launcher.csproj'
     [xml]$settings = Get-Content -LiteralPath $project
     $version = $settings.SelectSingleNode('/Project/PropertyGroup/Version').InnerText
-    $name = "GTA6Wheel-$version-preview-win-x64"
+    $name = "GTA6Wheel-$version-win-x64"
     $publish = Join-Path $stage 'publish'
     dotnet publish $project -c Release -r win-x64 --self-contained true -o $publish `
         -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
@@ -27,6 +27,7 @@ try {
     Copy-Item -LiteralPath "$root\Start.cmd", "$root\Start-EyeTrack.cmd", "$root\CHANGELOG.md", "$root\CHANGELOG.ru.md" -Destination $bundle
     $docs = New-Item -ItemType Directory -Path "$bundle\docs"
     Copy-Item -LiteralPath "$root\docs\launcher.png" -Destination $docs.FullName
+    Copy-Item -LiteralPath "$root\docs\readme" -Destination $docs.FullName -Recurse
     $tracking = New-Item -ItemType Directory -Path "$bundle\tracking"
     Copy-Item -LiteralPath "$root\tracking\tracker.py", "$root\tracking\setup_ui.py", "$root\tracking\requirements.txt", "$root\tracking\options.json", "$root\tracking\english.json" -Destination $tracking.FullName
     foreach ($readmeName in 'README.md', 'README.ru.md') {

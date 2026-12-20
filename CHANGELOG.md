@@ -2,6 +2,10 @@
 
 [Русская версия](CHANGELOG.ru.md)
 
+## 0.13.0
+
+First standard Windows x64 release. The game code is unchanged from 0.13.0-preview. The ZIP includes a revised setup guide, an FFB simulation graph and a wheel compatibility table. OpenTrack remains experimental.
+
 ## 0.13.0-preview
 
 - Added experimental **OpenTrack (UDP)** as a Head Look source. Test the signal before launching the game, invert either axis, use horizontal tracking only and recenter with PS. No Python or virtual gamepad is required for OpenTrack.

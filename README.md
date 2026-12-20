@@ -1,25 +1,74 @@
-﻿# GTA6Wheel — Steering Wheel & Force Feedback for GTA VI
+<p align="center">
+  <img src="docs/readme/banner-en.png" width="100%" alt="GTA6Wheel for GTA VI story mode. The rear steps out. The wheel turns into the slide.">
+</p>
 
-[Русский](README.ru.md) · **[Download for Windows x64](https://github.com/benzobak83/GTA6Wheel/releases)**
+<p align="center">
+  <strong><a href="https://github.com/benzobak83/GTA6Wheel/releases/download/v0.13.0/GTA6Wheel-0.13.0-win-x64.zip">Download for Windows x64</a></strong> ·
+  <a href="#installation">Installation</a> ·
+  <a href="#wheel-compatibility">Wheel compatibility</a> ·
+  <a href="https://github.com/benzobak83/GTA6Wheel/releases/tag/v0.13.0">Release notes</a> ·
+  <strong><a href="README.ru.md">Русский</a></strong>
+</p>
 
-**Drive in GTA VI with a wheel and pedals.** Ease away from traffic lights, brake gently and feel the wheel react as the tires slide. With OpenTrack or a compatible webcam, you can look into a turn just by turning your head.
+**GTA6Wheel** is a steering wheel and pedals mod for GTA 6 (Grand Theft Auto VI) on Windows. It turns vehicle telemetry into **force feedback (FFB)** so you can feel the front end push wide, catch a slide or tell which front tire just blew.
 
-A DirectInput wheel and pedals are enough for your first drive. You can even pair your wheel with USB pedals from another brand. Button mapping and camera setup can wait.
+<p align="center">
+  <strong>6</strong> adjustable FFB effects &nbsp; · &nbsp; <strong>40°–2160°</strong> wheel rotation &nbsp; · &nbsp; <strong>90°–110°</strong> default cockpit FOV
+</p>
 
-## Your first drive
+## Catch a slide through the wheel
 
-You’ll need **Windows x64**, **GTA VI 1.0.2.1** and **Vodka with [VISE](https://github.com/letilav0/VISE/releases)**.
+Turn into a bend too fast and the wheel gets lighter as the car runs wide. When the rear breaks loose, the wheel pulls toward the direction the front axle is traveling. **You steer the car.** The mod sends that pull to the wheel motor, and the game reads your steering input.
 
-1. Close the game and connect your wheel and pedals. Extract `GTA6Wheel-0.13.0-preview-win-x64.zip` into its own folder and open **Start.cmd**.
-2. Click **Calibrate**, follow the prompts and click **Save**.
-3. Under **Vodka plugin**, click **Install** and select the folder containing `vodka.exe`.
-4. Click **Start driving** and leave the window open. Launch offline story mode through Vodka.
+<img src="docs/readme/slide-en.png" width="100%" alt="Simulated at 36 km/h. As lateral speed changes from right to left, the FFB command changes direction and peaks near 34% of full scale on each side.">
 
-**Release both pedals before taking the driver’s seat or returning to the game.** Steering and pedal input take effect immediately, including after a pause or Alt+Tab.
+*Four seconds in a simulation with the wheel held at center. Orange shows sideways speed. Green shows the command calculated by GTA6Wheel, in percent of full scale. Actual torque depends on your wheel.*
 
-**Next time**, open **Start.cmd → Start driving** and launch the game. Your calibration is saved.
+- **Over a crest** the steering lightens when the tires lose contact. You feel the landing when the car settles.
+- **After a puncture** the wheel pulls toward the damaged front tire. The vibration speeds up as you accelerate.
+- **After a hard side impact** the steering can keep pulling until you repair the car or start a new drive.
 
-## Make it yours
+Want a stronger cue in a slide without feeling every bump? Turn down **Vibration** and leave **Slide** up. Centering, damping, low-force boost and impacts have their own controls.
+
+<details>
+<summary><strong>How Road FFB works and how to reproduce the graph</strong></summary>
+
+GTA6Wheel estimates steering load from speed and steering angle, then uses chassis heading, velocity and wheel contact to adjust it. It estimates slip from the direction of travel. With only speed and steering available, basic resistance and centering remain. Loss of primary telemetry stops force.
+
+For the graph, feed `RoadFeedback.Sample` and `ForceMixer.Mix` a sample every 10 ms for 4 seconds. Keep speed at 10 m/s, steering and steering rate at zero, heading along +Y and all wheels grounded. Set lateral velocity to `3 × sin(2π × (t − 0.5) / 3)` m/s from 0.5 to 3.5 s and zero elsewhere. Use positive forward velocity to keep total speed constant. The simulation uses the full DirectInput range without connecting a motor.
+
+[Force model](https://github.com/benzobak83/GTA6Wheel/blob/v0.13.0/src/RoadFeedback.cs) · [Chassis motion](https://github.com/benzobak83/GTA6Wheel/blob/v0.13.0/src/VehicleMotion.cs) · [Road effects](https://github.com/benzobak83/GTA6Wheel/blob/v0.13.0/src/RoadEffects.cs)
+
+</details>
+
+## Look into the next turn
+
+Tap **F7** for the cockpit view. On compatible VODKA builds the view widens smoothly as you accelerate from 20 to 160 km/h. With an optional webcam you can turn your head to check a side street. Already using **OpenTrack**? Its experimental UDP mode works without the webcam module.
+
+## Wheel compatibility
+
+Use a **DirectInput** wheel with pedals plugged into the base or a separate USB pedal set from another brand. Throttle and brake must share one device. Force feedback requires steering on the **X axis** and a driver with **ConstantForce** support.
+
+| Hardware | What has been checked |
+| --- | --- |
+| Thrustmaster T300RS + USB pedals | Device detection, axis readings and profile loading. Includes a button layout. |
+| Logitech G29, G920, G923 · Thrustmaster T150, T248 · MOZA, Fanatec, Simagic, Simucube | Automated name recognition only. In-game steering and FFB still need confirmation on these wheels. |
+
+[Tell us how your wheel behaves](https://github.com/benzobak83/GTA6Wheel/issues/new). Include the base, pedals, driver, VODKA and mod versions, and whether steering, pedals and FFB worked separately.
+
+## Installation
+
+**Requirements** · Windows x64, GTA VI 1.0.2.1 in offline story mode, VODKA with [VISE](https://github.com/letilav0/VISE/releases) (ABI 1.5 or later in the 1.x series).
+
+1. **Connect.** Close the game, plug in your wheel and pedals, [download the ZIP](https://github.com/benzobak83/GTA6Wheel/releases/download/v0.13.0/GTA6Wheel-0.13.0-win-x64.zip) and extract it to a new folder. Run **Start.cmd**.
+2. **Calibrate.** Click **Calibrate**, follow the prompts and click **Save**. Under **Vodka plugin**, click **Install** and select the folder containing `vodka.exe`.
+3. **Start at 1% FFB strength.** Click **Start driving**, leave the launcher open and start story mode through VODKA. Release both pedals before taking the driver’s seat or returning from pause or Alt+Tab.
+
+> **Check the force direction before driving.** With the car stopped, turn the wheel slightly. If it pulls away from center, press **F9** to cut force and stop the session. Toggle **Invert FFB force** under **Buttons and FFB…**, save and repeat at 1%. F9 leaves steering and pedals active.
+
+Next time, open **Start.cmd → Start driving**. Your calibration is saved.
+
+## Driver’s guide
 
 <details>
 <summary><strong>Select and calibrate your wheel and pedals</strong></summary>
@@ -27,8 +76,6 @@ You’ll need **Windows x64**, **GTA VI 1.0.2.1** and **Vodka with [VISE](https:
 - Open **Devices…** to select a wheel and pedals manually. For pedals plugged into the wheel base, choose **Through wheel**. Throttle and brake must be on the same device.
 - Enter the rotation range from 40° to 2160°. Click **Capture sample** in each position. Start with the wheel centered, then turn all the way left and right with the pedals released. Center the wheel again and fully press the throttle and brake one at a time.
 - Recalibrate after changing the steering range or pedal connection.
-
-A Thrustmaster T300RS with USB pedals was checked for discovery, axis readings and profile loading. Tests for Logitech G29/G920/G923, Thrustmaster T150/T248, MOZA, Fanatec, Simagic and Simucube cover name recognition only.
 
 </details>
 
