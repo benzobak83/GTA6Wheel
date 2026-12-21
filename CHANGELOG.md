@@ -2,6 +2,14 @@
 
 [Русская версия](CHANGELOG.ru.md)
 
+## 0.14.0-preview · FFB Road
+
+- On a rough road, open **Drive → Tune vibration** to adjust the buzz and the sideways tug separately. New profiles use 50% **Bump strength**, 15% **Steering kickback** and a 0.150 g threshold. Both strength sliders go up to 50% of the FFB limit. The mod estimates the direction from body motion. Existing vibration profiles without kickback keep it off.
+- **Drive** now saves overall strength (0–100%), **FFB rise rate**, steering dead zone (0–15%) and nine effects. New profiles start at 75% strength, 100%/s and 0% dead zone. **Centering** starts at 75%, **Damping** and **Low forces** at 50%, **Engine** at 25% and the other effects at 100%. Engine vibration runs from 3.4% at 12 Hz to 6.4% at 17 Hz before the engine gain.
+- Set the dead zone before driving. The meter below the wheel shows the outgoing FFB command. Startup and resume have a separate 500 ms ramp. **F9** stops active force. A retry checks the connection and starts at zero. Unknown polarity blocks FFB until you save the direction again.
+- Corrected understeer timing, steering load relief, recovery after missing chassis data, impact detection, extra bumps after landing and force step rounding. Added high-resolution timing with fallback and background diagnostics.
+- Extract **GTA6Wheel-0.14.0-preview-win-x64.zip** and run **GTA6Wheel Launcher.exe**. The version appears in the title bar. Keep **Data** and **Docs** beside the launcher. The Vodka plugin and protocols are unchanged from 0.13.0.2.
+
 ## 0.13.0 · Build 2 (0.13.0.2)
 
 - **Drive** shows connected devices, steering angle while driving and RPM with FFB active. Adjust nine effects and toggle dynamic FOV here. Click the angle range to open the camera settings.

@@ -41,6 +41,34 @@ public class DriveBridgeTests
 
     private readonly string name = $@"Local\GTA6Wheel.Test.{Guid.NewGuid():N}";
 
+    [Theory]
+    [InlineData(0, -.0298f)]
+    [InlineData(2, -.01f)]
+    [InlineData(5, 0f)]
+    public void SteeringCompensationRequiresMatchingActiveTripAndPreservesPedals(int deadZone, float expected)
+    {
+        using var bridge = new DriveBridge(Kit(), name, drive: true, deadZone: deadZone);
+        using var map = MemoryMappedFile.OpenExisting(name, MemoryMappedFileRights.Read);
+        using var view = map.CreateViewAccessor(0, 0, MemoryMappedFileAccess.Read);
+        static int[] Read() => [505, 400, 800];
+        bridge.Publish(Read);
+        Assert.Equal(-.01f, view.ReadSingle(40));
+        long stamp = view.ReadInt64(24);
+        var frame = new DriveTelemetry(2, DriveTelemetry.Protocol, 1, stamp, view.ReadInt64(16),
+            stamp, stamp, Stopwatch.Frequency, 1, view.ReadUInt32(60), 10, 1, 77);
+        var reading = bridge.Publish(Read, frame);
+        Assert.Equal(.01, reading.Steering, 6);
+        Assert.Equal(expected, view.ReadSingle(40), 6);
+        Assert.Equal(.4f, view.ReadSingle(44));
+        Assert.Equal(.2f, view.ReadSingle(48));
+        foreach (var invalid in new[] { frame with { Active = 0 }, frame with { Bridge = 0 },
+            frame with { Profile = frame.Profile + 1 }, frame with { Stamp = 1 }, default })
+        {
+            bridge.Publish(Read, invalid);
+            Assert.Equal(-.01f, view.ReadSingle(40));
+        }
+    }
+
     [Fact]
     public void LauncherShowsPhysicalAngleAndClearsFailedSample()
     {

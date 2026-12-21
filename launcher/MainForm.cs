@@ -1,6 +1,7 @@
 using static GTA6Wheel.UiLanguage;
 using static GTA6Wheel.Launcher.Vice;
 using System.Diagnostics;
+using System.Reflection;
 using SharpGen.Runtime;
 
 namespace GTA6Wheel.Launcher;
@@ -11,7 +12,9 @@ internal sealed partial class MainForm : Form
     private readonly Button stop = new() { Text = Localize("Остановить"), Enabled = false };
     private readonly Button toggleForce = new() { Text = Localize("Выключить FFB"), Visible = false };
     private readonly Label forceHint = TextLabel(Localize("F9 отключает активное усилие в игре."));
-    private readonly RoadSettings roadSettings = new() { Tuning = VibrationProfile.Load(Program.DataDirectory()) };
+    private readonly RoadSettings roadSettings = RoadSettings.Load(Program.DataDirectory());
+    private readonly System.Windows.Forms.Timer saveRoad = new() { Interval = 300 };
+    private readonly ForceMeter forceMeter = new();
     private readonly Label rpm = TextLabel("— RPM");
     private FeedbackControls? feedback;
     private bool enableOnClick;
@@ -31,8 +34,8 @@ internal sealed partial class MainForm : Form
     private string vodkaRoot = "";
     private readonly Label profile = new() { AutoSize = true, MaximumSize = new Size(655, 0), UseMnemonic = false };
     private readonly Label status = new() { AutoSize = true, UseMnemonic = false, Anchor = AnchorStyles.Left };
-    private readonly SwitchBox useRoad = new("FFB Road") { Checked = true };
-    private readonly EffectSlider strength = new(Localize("Общая сила"), Program.DefaultLimit / 100, Pink, fine: true);
+    private readonly EffectSlider strength;
+    private readonly EffectSlider deadZone;
     private readonly WheelView wheelView = new();
     private volatile DriveBridge? activeBridge;
     private readonly System.Windows.Forms.Timer angleTimer = new() { Interval = 40 };
@@ -41,9 +44,10 @@ internal sealed partial class MainForm : Form
     private string? latestReading;
     private bool busy, closeAfterStop;
 
-    public MainForm()
+    public MainForm(bool detectOnStartup = true)
     {
-        Text = $"GTA6Wheel  ·  {typeof(MainForm).Assembly.GetName().Version!}  ·  Head Look + FOV";
+        var version = typeof(MainForm).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
+        Text = $"GTA6Wheel  ·  {version}  ·  FFB Road";
         Font = new Font("Segoe UI", 10);
         ForeColor = Ink;
         BackColor = Vice.Background;
@@ -60,10 +64,17 @@ internal sealed partial class MainForm : Form
         foreach (var button in new[] { select, bindings, check, calibrate, toggleForce, install, remove, chooseVodka, language })
             StyleButton(button);
         language.AccessibleName = Localize("Язык интерфейса");
-        var effects = RoadPanel();
-        BuildShell(effects);
+        strength = new EffectSlider(Localize("Общая сила FFB"), roadSettings.Strength, Pink, 0, 100, 1,
+            n => n == 0 ? "0% · " + Localize("Выкл") : $"{n}%");
+        deadZone = new EffectSlider(Localize("Мёртвая зона руля"), roadSettings.DeadZone, Peach,
+            0, RoadSettings.MaxDeadZone, 1, n => $"{n}%");
+        BuildShell();
         ResumeLayout(true);
-        angleTimer.Tick += (_, _) => wheelView.ShowAngle(activeBridge?.SteeringDegrees);
+        angleTimer.Tick += (_, _) =>
+        {
+            wheelView.ShowAngle(activeBridge?.SteeringDegrees);
+            forceMeter.ShowCommand(feedback?.Command ?? 0, roadSettings.Limit);
+        };
         language.Click += (_, _) =>
         {
             try { UiLanguage.Save(Program.DataDirectory(), UiLanguage.Current == "ru" ? "en" : "ru"); }
@@ -75,10 +86,26 @@ internal sealed partial class MainForm : Form
             Close();
         };
         strength.AccessibleName = Localize("Сила FFB в процентах");
-        useRoad.CheckedChanged += (_, _) =>
+        void UpdateStrength()
         {
-            strength.Enabled = effects.Enabled = forceHint.Visible = rpm.Visible = useRoad.Checked;
+            forceHint.Text = strength.Value == 0 ? Localize("FFB выключен. Руль и педали работают.") :
+                Localize("F9 отключает активное усилие в игре.");
+            forceMeter.ShowCommand(0, roadSettings.Limit);
+        }
+        strength.ValueChanged += (_, _) =>
+        {
+            roadSettings.Strength = strength.Value;
+            UpdateStrength();
+            ScheduleSave();
         };
+        deadZone.ValueChanged += (_, _) =>
+        {
+            roadSettings.DeadZone = deadZone.Value;
+            ScheduleSave();
+        };
+        saveRoad.Tick += (_, _) => SaveRoad();
+        FormClosed += (_, _) => SaveRoad();
+        UpdateStrength();
         toggleForce.Click += (_, _) =>
         {
             if (feedback is { Available: true } controls)
@@ -90,11 +117,14 @@ internal sealed partial class MainForm : Form
         chooseVodka.Click += (_, _) => ChooseVodka();
         Activated += (_, _) => { if (!busy) RefreshPlugin(); };
         RefreshPlugin();
-        Shown += async (_, _) => await RunOperation(async () =>
+        if (detectOnStartup)
         {
-            await Detect();
-            status.Text = File.Exists(Store.FilePath) ? Localize("Можно запускать управление.") : Localize("Нажмите «Калибровать» для настройки руля и педалей.");
-        });
+            Shown += async (_, _) => await RunOperation(async () =>
+            {
+                await Detect();
+                status.Text = File.Exists(Store.FilePath) ? Localize("Можно запускать управление.") : Localize("Нажмите «Калибровать» для настройки руля и педалей.");
+            });
+        }
         select.Click += async (_, _) => await RunOperation(SelectDevices);
         bindings.Click += async (_, _) => await RunOperation(EditButtons);
         check.Click += async (_, _) => await RunOperation(CheckWheel);
@@ -116,7 +146,25 @@ internal sealed partial class MainForm : Form
             if (camera != null) cameraStatus.Text = camera.Poll();
         };
         RefreshProfile();
-        status.Text = Localize("Поиск устройств DirectInput…");
+        status.Text = detectOnStartup ? Localize("Поиск устройств DirectInput…") :
+            Localize("Поиск устройств начнётся при запуске управления.");
+    }
+
+    private void ScheduleSave()
+    {
+        saveRoad.Stop();
+        saveRoad.Start();
+    }
+
+    private void SaveRoad()
+    {
+        if (!saveRoad.Enabled) return;
+        saveRoad.Stop();
+        try { roadSettings.Save(Program.DataDirectory()); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            status.Text = Localize("Не удалось сохранить настройки руля.");
+        }
     }
 
     private ProfileStore Store => ProfileStore.ForKit(Program.DataDirectory(),
@@ -150,8 +198,8 @@ internal sealed partial class MainForm : Form
         status.Text = Localize("Кнопки и направление FFB сохранены для этого руля.");
     }
 
-    private static string Installer => Path.Combine(AppContext.BaseDirectory, "plugin", "install.ps1");
-    private static string PluginBinary => Path.Combine(AppContext.BaseDirectory, "plugin", "bin", "GTA6Wheel.asi");
+    private static string Installer => Path.Combine(LauncherFiles.Root, "plugin", "install.ps1");
+    private static string PluginBinary => Path.Combine(LauncherFiles.Root, "plugin", "bin", "GTA6Wheel.asi");
 
     private static Label TextLabel(string text) => new() { Text = text, AutoSize = true, Margin = new Padding(3, 5, 6, 3) };
 
@@ -189,10 +237,10 @@ internal sealed partial class MainForm : Form
         if (value) StopPreview();
         busy = value;
         language.Enabled = !value;
-        start.Enabled = select.Enabled = bindings.Enabled = check.Enabled = calibrate.Enabled = useRoad.Enabled = !value;
+        start.Enabled = select.Enabled = bindings.Enabled = check.Enabled = calibrate.Enabled = !value;
         if (value) install.Enabled = remove.Enabled = chooseVodka.Enabled = false;
         else RefreshPlugin();
-        strength.Enabled = !value && useRoad.Checked;
+        strength.Enabled = deadZone.Enabled = !value;
         UpdateLookButtons();
     }
 
@@ -289,8 +337,10 @@ internal sealed partial class MainForm : Form
             if (!File.Exists(Store.FilePath)) return;
         }
 
-        int limit = (int)strength.Value * 100;
-        feedback = useRoad.Checked ? new FeedbackControls { Settings = roadSettings.Copy() } : null;
+        SaveRoad();
+        int limit = roadSettings.Limit;
+        int deadZonePercent = roadSettings.DeadZone;
+        feedback = limit > 0 ? new FeedbackControls { Settings = roadSettings.Copy() } : null;
         nint window = Handle;
         using var cancel = new CancellationTokenSource();
         driving = cancel;
@@ -311,7 +361,8 @@ internal sealed partial class MainForm : Form
                 try { calibration = Store.Load(wheel.Configuration); }
                 catch (InvalidDataException ex) { throw new InvalidDataException(Localize("Проверьте подключение и повторите калибровку. ") + ex.Message, ex); }
                 if (cancel.IsCancellationRequested) return;
-                using var bridge = new DriveBridge(calibration, drive: true, buttons: () => wheel.Buttons, look: camera?.Input, fov: () => lens);
+                using var bridge = new DriveBridge(calibration, drive: true, buttons: () => wheel.Buttons, look: camera?.Input,
+                    fov: () => lens, deadZone: deadZonePercent);
                 activeBridge = bridge;
                 var read = wheel.StartPolling();
                 void Report(string message) => Interlocked.Exchange(ref latestReading, message);
@@ -328,6 +379,7 @@ internal sealed partial class MainForm : Form
             angleTimer.Stop();
             activeBridge = null;
             wheelView.ShowAngle(null);
+            forceMeter.ShowCommand(0, limit);
             stop.Visible = false;
             start.Visible = true;
             feedback = null;
@@ -364,6 +416,7 @@ internal sealed partial class MainForm : Form
     {
         if (disposing)
         {
+            saveRoad.Dispose();
             updates.Dispose();
             angleTimer.Dispose();
             sunset.Dispose();

@@ -2,11 +2,13 @@
 
 [Русский](manual.ru.md) · [Getting started](../README.md)
 
-GTA6Wheel adds DirectInput wheel and pedal controls to offline story mode. The target setup is Windows x64, GTA VI 1.0.2.1, and Vodka with VISE. Open **Start.cmd** and select **English** in the top-right corner to switch the launcher, console, and tracker to English. Select **Русский** to switch back.
+GTA6Wheel adds DirectInput wheel and pedal controls to offline story mode. The target setup is Windows x64, GTA VI 1.0.2.1, and Vodka with VISE. Open **GTA6Wheel Launcher.exe** and select **English** in the top-right corner to switch the launcher, console, and tracker to English. Select **Русский** to switch back.
+
+In the 0.14.0-preview archive, run **GTA6Wheel Launcher.exe**. **Data** contains the plugin and camera files. **Docs** contains instructions and licenses. Check the version in the window title. From a source checkout, use **Start.cmd** in the repository root.
 
 ## Head Look with a webcam
 
-**Install tracking** creates the `.tracking` environment and requires Python 3.12 x64 with Tk, the `py` command, and internet access. Sending angles requires a Head Look plugin with POS1 support. Close the game and use **Vodka plugin → Update** to replace an older plugin.
+**Install tracking** creates the `Data/.tracking` environment and requires Python 3.12 x64 with Tk, the `py` command, and internet access. Sending angles requires a Head Look plugin with POS1 support. Close the game and use **Vodka plugin → Update** to replace an older plugin.
 
 1. Mount the camera centrally and take your normal driving position. Click **Set up Head Look…**. If you have multiple cameras, choose one above the preview. Click **Refresh list** after connecting a new camera.
 2. Look straight ahead until the tracker finds the center. Turn your head and check the preview angle. Click **Recenter** to set a new center.
@@ -38,7 +40,7 @@ The demo uses simulated samples in memory without opening DirectInput or working
 
 ### Setup
 
-Connect your wheel and pedals. List devices with `dotnet run --project src -c Release -- --devices`. The launcher and console share the selection. If several devices match, use **Start.cmd → Devices…**. Select **Through wheel** to read the pedals from the base. Set the steering angle and separate pedal axes in the driver panel, close it, and run diagnostics.
+Connect your wheel and pedals. List devices with `dotnet run --project src -c Release -- --devices`. The launcher and console share the selection. If several devices match, use **GTA6Wheel Launcher.exe → Devices…**. Select **Through wheel** to read the pedals from the base. Set the steering angle and separate pedal axes in the driver panel, close it, and run diagnostics.
 
 ```powershell
 dotnet run --project src -c Release -- --diagnose
@@ -162,7 +164,17 @@ T2 and OKR-1 remain open. After each reset, check automatic activation with a pe
 
 ## S3 — Force feedback testing
 
-The [portable build](../README.md) defaults to FFB Road at 75%. Set the limit, then click **Start driving**. Each Road effect on the **Drive** tab has a slider with 25% steps. While driving, the wheel indicator shows the physical angle based on your calibration. **F9** turns off active force in the game and **Enable FFB** restores it from the launcher. Update the plugin from the same archive.
+In 0.14.0-preview, set **Overall FFB strength** on **Drive** before starting. The slider scales all effects in 1% steps, keeping their relative gains before limiting. The initial 75% limit corresponds to 7500 of 10,000 DirectInput units. At 0% the launcher starts input only and leaves the force effect closed. To enable force after such a start, stop driving and set a positive limit. Use 1% for the first direction check on a securely mounted wheel. **F9** stops active force. **Enable FFB** restores it after the connection check.
+
+**FFB rise rate** on **Drive** controls how quickly the main force builds. The default is **100%/s**. After startup, the command can rise from zero to 50% of full scale in 500 ms. **Unlimited** may cause sudden jolts. The overall strength limit still applies.
+
+Choose a rate from 25 to 2000%/s or **Unlimited**. Changes apply immediately, including during slides. The launcher saves the selection as `RiseRate` in `road-v1.json`. A value of `0` disables the rise rate limit. The console uses the same setting. Each time FFB starts or resumes, the maximum permitted main force rises from zero to the selected strength over 500 ms in all modes. Normal steering reversals do not restart this interval.
+
+Before driving, open **Drive → All effects**. The **Steering dead zone** slider at the bottom right sets the threshold from 0 to 15% of travel on either side of center in 1% steps. The default is 0%. If the axis jitters, try 1–2%. On a 900° wheel, 2% removes the first 9° on each side. The remaining travel scales to full lock. The wheel indicator shows the physical angle. The **FFB command** meter below the wheel shows the signed percentage of full scale before driver inversion. Positive means rightward force. The two marks indicate the selected limit.
+
+With plugin 0.13.0.2 the launcher compensates for the built-in 2% in a vehicle once fresh S3 data confirms an active drive. The built-in 2% applies before confirmation and on S3 loss. Transitions use the previous poll's snapshot. Centering follows the selected dead zone. Damping still responds to physical motion inside it. The setting also works with FFB off. Pedal thresholds and the separate 5° walking dead zone are unchanged.
+
+**All effects** lets you adjust nine levels while driving in 25% steps. **Centering** starts at 75%, **Damping** and **Low forces** at 50%, **Engine** at 25% and the other five effects at 100%. **Reset effects** restores only those nine levels. The launcher automatically saves them with overall strength, rise rate and dead zone to `%LOCALAPPDATA%\GTA6Wheel\road-v1.json`, shared across wheels. An invalid file sets launcher strength to 0%. If the button file has ambiguous force direction, check inversion under **Buttons and FFB…** and save it again. The console reads effect levels and the dead zone but prompts separately for strength.
 
 Check physical force direction and duration for each mounted wheel base. Finish S1 calibration and confirm S2 eligibility in offline story mode.
 
@@ -173,9 +185,11 @@ Check physical force direction and duration for each mounted wheel base. Finish 
 3. Press **0** to disable or **1** to enable in the terminal without Enter. The chosen limit lasts until exit. If started with FFB off, enabling sets 75%. Press **F9** in the game to stop active force while wheel axes continue working. Press **1** in the terminal to restore force. Ctrl+C exits.
 4. The requested enabled state survives pauses, Alt+Tab, vehicle changes, and brief interruptions. Force stops when paused, on loss of eligibility, or when data reaches 100 ms in age. Once back in the focused driver's seat, force ramps up from zero after 150 ms of fresh data at any wheel or pedal position. Manual disable stays in effect until **1**. After disconnecting USB, restore the original devices and restart the bridge.
 
-The plugin sends speed and eligibility on fresh game frames. The game's steering sign reversal does not affect force. Centering normally ramps at up to 25 percentage points of full scale per second. During a pronounced slide, force up to 30% of full scale can ramp at up to 60 points per second. Combined short vibrations are capped at 8% of the selected limit. The final command passes through zero when it changes direction. The selected limit is capped at 10,000 out of 10,000, so 100% gives the full DirectInput scale. One 100 ms ConstantForce effect acts on the X axis and is renewed roughly every 40 ms. The nonzero magnitude can change between renewals without restarting the effect.
+The plugin sends speed and eligibility on fresh game frames. The game's steering sign reversal does not affect force. Combined short vibrations are capped at 8% of the selected limit. The final command passes through zero when it changes direction. The selected limit is capped at 10,000 out of 10,000, so 100% gives the full DirectInput scale. One 100 ms ConstantForce effect acts on the X axis and is renewed roughly every 40 ms. The nonzero magnitude can change between renewals without restarting the effect.
 
 `%LOCALAPPDATA%\GTA6Wheel\force-road-*.csv` records UTC, QPC and its frequency, game and bridge sessions, trip, profile, frame, speed in km/h, steering fraction from center, centering, damping, limited command, limit in DirectInput units, telemetry age in ms, and the driver command. Match `trip` to `drives.log`. For each run, record the game, launcher, mod, SDK, and driver versions, vehicle, profile, settings, and result.
+
+Match `diagnostics-v1-force-road-*.csv` to the main log by `qpc`. It records wheel read and Renew boundaries, game frame time, restarts, demand, signals before and after limiting, output and stop reason. The background writer queues up to 1024 records. The cumulative `dropped` count tracks overflow. An abrupt exit may lose pending rows. Windows scheduling affects the 4 ms polling target.
 
 In `command`, positive means desired force to the right. `driverCommand` is the signed ConstantForce sent to the driver. On a T300RS (044F:B66E) with X increasing rightward, the signs are opposite. Other wheels start with a sign based on the direction of the X axis. Test at low strength after a base or driver change. If needed, use **Buttons and FFB… → Invert FFB force**.
 
@@ -209,7 +223,9 @@ The CSV field `understeer` is the estimated level from 0 to 1 before applying th
 
 On GTA VI 1.0.2.1 the plugin reads [average engine RPM](https://github.com/letilav0/VISE/blob/v0.9.1/plugins/luau/src/engine_audio.hpp#L35) and separately checks whether the engine is running. The launcher shows 0 RPM for a stopped engine and a dash for missing data. Both conditions silence engine and shift feedback. Older plugins without RPM1 still support the other Road effects.
 
-Open **Drive → Tune vibration** in the launcher. Set engine strength and frequency separately at idle and 7000 RPM. Values blend smoothly between these endpoints. At 100% **Engine**, the default amplitudes before limiting are 2.2% of the selected limit at idle (9 Hz) and 4.4% at 7000 RPM (15 Hz). Lower **Bump threshold** to feel smaller bumps. **Bump strength** changes the amplitude of the response. These six settings apply without restarting the bridge and save automatically to `%LOCALAPPDATA%\GTA6Wheel\vibration-v1.json`. The **Engine** and **Vibration** sliders under **All effects** scale the respective effects.
+Open **Drive → Tune vibration** in the launcher. Set engine strength and frequency separately at idle and 7000 RPM. Values blend smoothly between these endpoints. At 100% **Engine**, the default amplitudes before limiting are 3.4% of the selected limit at idle (12 Hz) and 6.4% at 7000 RPM (17 Hz). **Engine** starts at 25%. Press **Defaults** here to restore all seven settings, including bump strength (50%), threshold (0.150 g) and kickback (15%). Lower **Bump threshold** to feel smaller bumps. **Bump strength** ranges from 0 to 50% of overall FFB. The first 8% uses the vibration channel. The portion above 8% contributes to the main force and follows its rise rate. The settings on this tab apply without restarting the bridge and save automatically to `%LOCALAPPDATA%\GTA6Wheel\vibration-v1.json`. The **Engine** and **Vibration** sliders under **All effects** scale the respective effects.
+
+**Steering kickback** caps the steering impulse on larger bumps at 0–50% of overall FFB. New profiles start at 15%. Older vibration profiles without this setting keep it at 0%. **Vibration** scales both kickback and bump vibration. Kickback contributes to the main steering force and follows its limit and rise rate. The mod estimates the direction from body motion corrected for cornering. An 80 ms stroke is followed by a gentler 120 ms rebound. Loss of road contact cancels the effect. The diagnostic CSV records the requested contribution in DirectInput units before limiting as `kickback`.
 
 **Vibration** controls bumps, landings and flat tyres. This slider has no effect on engine vibration at a standstill. A rapid RPM drop while moving under throttle without braking can trigger a 120 ms pulse peaking at 3.6% of the limit. This estimate can miss shifts or trigger on other RPM drops. To compare the effects, set **Engine** and **Shifts** to 0% one at a time and accelerate along the same stretch of road.
 

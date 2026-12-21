@@ -53,13 +53,15 @@ internal static class Program
             {
                 var validated = store.Load(current);
                 var lens = FovProfile.Load(DataDirectory());
-                using var bridge = new DriveBridge(validated, drive: args[0] != "--bridge", buttons: () => wheel.Buttons, fov: () => lens);
+                var settings = RoadSettings.Load(DataDirectory());
+                using var bridge = new DriveBridge(validated, drive: args[0] != "--bridge", buttons: () => wheel.Buttons,
+                    fov: () => lens, deadZone: settings.DeadZone);
                 if (withForce) Console.WriteLine(Localize("FFB Road · двигатель, передачи, заносы, неровности, удары и повреждения."));
                 bool interactive = withForce && !Console.IsInputRedirected && !Console.IsOutputRedirected;
                 int limit = interactive ? ChooseLimit(Prompt) : 0;
                 var read = wheel.StartPolling();
                 if (!interactive) bridge.Run(read);
-                else RunFeedback(bridge, wheel, validated.Profile, read, limit, DataDirectory());
+                else RunFeedback(bridge, wheel, validated.Profile, read, limit, DataDirectory(), settings: settings);
                 return 0;
             }
             Calibration? calibration = null;
@@ -140,35 +142,32 @@ internal static class Program
 
     internal static void RunFeedback(DriveBridge bridge, DirectInputWheel wheel, Profile profile,
         Func<int[]> read, int limit, string directory, WaitHandle? stop = null,
-        Action<string>? report = null, FeedbackControls? controls = null)
+        Action<string>? report = null, FeedbackControls? controls = null, RoadSettings? settings = null)
     {
-        StreamWriter? log = null;
+        FeedbackJournal? journal = null;
         ForceFeedback? feedback = null;
         string? feedbackError = null;
         try
         {
             string path = Path.Combine(directory, $"force-road-{DateTime.UtcNow:yyyyMMdd-HHmmss-fffffff}.csv");
-            log = new StreamWriter(new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read));
-            log.WriteLine("utc,qpc,hz,game,bridge,trip,profile,frame,kmh,steering,centering,damping,command,limit,ageMs,driverCommand" +
-                ",motion,forwardMps,sideMps,yawRadSec,lateralG,verticalG,contact,slipRad,target,slide,fx,fy,fz,vx,vy,vz,allWheels,collision,bodyHealth,tyres,hit,surface,flat,pull,detail,rpm,engine,shift,traction,understeer");
-            log.Flush();
+            journal = new FeedbackJournal(path);
             int selected = limit == 0 ? DefaultLimit : limit;
             if (stop is null)
             {
                 Console.WriteLine(LocalizeFormat($"В терминале без Enter   1 — ВКЛ {selected / 100}%   |   0 — ВЫКЛ   |   F9 — экстренная остановка в игре."));
                 Console.WriteLine(Localize("Клавиши Road в терминале · каждое нажатие меняет уровень 100 → 75 → 50 → 25 → 0 → 100%."));
-                Console.WriteLine(new RoadSettings());
+                Console.WriteLine(settings ?? new RoadSettings());
             }
             Console.WriteLine(LocalizeFormat($"Журнал {path}"));
-            feedback = new ForceFeedback(() => wheel.OpenForce(profile), selected, log,
-                Stopwatch.Frequency, startEnabled: limit > 0, terminal: stop is null, controls: controls);
+            feedback = new ForceFeedback(() => wheel.OpenForce(profile), selected, TextWriter.Null,
+                Stopwatch.Frequency, startEnabled: limit > 0, terminal: stop is null, controls: controls, journal: journal, settings: settings);
         }
         catch (Exception ex) when (ex is SharpGenException or IOException or UnauthorizedAccessException or InvalidOperationException)
         {
             feedbackError = LocalizeFormat($"FFB недоступен. Только ввод при исправных осях. {ex.Message}");
             (report ?? Console.Error.WriteLine)(feedbackError);
         }
-        using (log)
+        using (journal)
         using (feedback)
         {
             if (stop is null) bridge.Run(read, feedback);

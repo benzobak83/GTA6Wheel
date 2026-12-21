@@ -178,6 +178,8 @@ internal sealed class DirectInputWheel : IDisposable
     // Keep the existing data format and the separate USB pedals unchanged.
     internal ForceDevice OpenForce(Profile profile)
     {
+        if (!settings.DirectionKnown)
+            throw new InvalidOperationException(Localize("Проверьте направление в «Кнопки и FFB…» и сохраните настройки заново."));
         int x = Array.FindIndex(Configuration.Axes, a => !a.UsbPedal && a.Name == nameof(JoystickOffset.X));
         // A non-steering axis may have up to 2% noise at either stop. S1
         // requires at least 10% travel on *each* side for the steering axis.

@@ -21,6 +21,8 @@ internal sealed class DriveBridge : IDisposable
     private readonly MemoryMappedViewAccessor view;
     private readonly Calibration calibration;
     private readonly bool drive;
+    private readonly int deadZone;
+    private readonly uint profileId;
     // The launcher reads the physical angle without polling the device a second time.
     private volatile float steering = float.NaN;
     internal int? SteeringDegrees
@@ -31,14 +33,16 @@ internal sealed class DriveBridge : IDisposable
             return float.IsFinite(value) ? (int)Math.Round(value * calibration.Profile.Degrees / 2) : null;
         }
     }
-    private long sequence, last;
+    private long sequence, last, readEnd;
     private long session = BitConverter.ToInt64(Guid.NewGuid().ToByteArray());
 
     public DriveBridge(Calibration calibration, string name = Name, bool drive = false, Func<uint>? buttons = null,
-        LookInput? look = null, Func<FovProfile>? fov = null)
+        LookInput? look = null, Func<FovProfile>? fov = null, int deadZone = 2)
     {
         this.calibration = calibration;
         this.drive = drive;
+        if (deadZone is < 0 or > RoadSettings.MaxDeadZone) throw new ArgumentOutOfRangeException(nameof(deadZone));
+        this.deadZone = drive ? deadZone : 2;
         this.buttons = drive ? buttons : null;
         this.look = this.buttons is null ? null : look;
         this.fov = this.buttons is null ? null : fov;
@@ -60,7 +64,8 @@ internal sealed class DriveBridge : IDisposable
             view.Write(32, Stopwatch.Frequency);
             view.Write(52, profile.Degrees);
             view.Write(56, profile.Device.PedalInstanceId.HasValue ? 1 : 0);
-            view.Write(60, BitConverter.ToUInt32(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(profile))));
+            profileId = BitConverter.ToUInt32(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(profile)));
+            view.Write(60, profileId);
             if (this.buttons != null) view.Write(64, WheelButtons.Magic);
         }
         catch
@@ -70,12 +75,14 @@ internal sealed class DriveBridge : IDisposable
         }
     }
 
-    internal Reading Publish(Func<int[]> read)
+    internal Reading Publish(Func<int[]> read, DriveTelemetry lastGame = default)
     {
         try
         {
             long start = Stopwatch.GetTimestamp();
-            var value = calibration.Map(read());
+            var axes = read();
+            readEnd = Stopwatch.GetTimestamp();
+            var value = calibration.Map(axes);
             uint keys = buttons?.Invoke() ?? 0;
             // Retain a press shorter than one game frame, without repeating a held key.
             presses ^= keys & ~held;
@@ -91,6 +98,10 @@ internal sealed class DriveBridge : IDisposable
             if (start - last > Stopwatch.Frequency / 10) session++;
             last = start;
 
+            float axis = (float)value.Steering;
+            if (deadZone != 2 && lastGame.ActiveDrive(start, Stopwatch.Frequency, session, profileId))
+                axis = SteeringCurve.Encode(value.Steering, deadZone);
+
             // Aligned 64-bit stores on Windows x64. Reader skips a torn or busy packet.
             view.Write(0, ++sequence);
             Thread.MemoryBarrier();
@@ -98,7 +109,7 @@ internal sealed class DriveBridge : IDisposable
             view.Write(24, start);
             // S1 and the console use left < 0. The direct vehicle command
             // needs the opposite sign. Never swap the saved calibration stops.
-            view.Write(40, (float)(drive ? -value.Steering : value.Steering));
+            view.Write(40, drive ? -axis : axis);
             view.Write(44, (float)value.Gas);
             view.Write(48, (float)value.Brake);
             view.Write(68, held);
@@ -135,11 +146,10 @@ internal sealed class DriveBridge : IDisposable
             : Localize("Диагностика. Управление автомобилем отключено."));
         if (buttons != null)
         {
-            Console.WriteLine(Localize("GTA6Wheel 0.13.0.2 · Газ → R2, тормоз → L2. Share → F7. За рулём крестовина — камера, PS + крестовина — телефон."));
+            Console.WriteLine(Localize("GTA6Wheel 0.14.0-preview · Газ → R2, тормоз → L2. Share → F7. За рулём крестовина — камера, PS + крестовина — телефон."));
             Console.WriteLine(Localize("Пешком · газ — вперёд, тормоз — назад, руль — направление. После выхода из машины отпустите педали."));
         }
-        uint profile = view.ReadUInt32(60);
-        Console.WriteLine(LocalizeFormat($"Профиль v1 {profile:X8}, {calibration.Profile.Degrees}°. {feedback?.Status ?? Localize("Передача осей без FFB.")} Выход — Ctrl+C."));
+        Console.WriteLine(LocalizeFormat($"Профиль v1 {profileId:X8}, {calibration.Profile.Degrees}°. {feedback?.Status ?? Localize("Передача осей без FFB.")} Выход — Ctrl+C."));
         using var stop = new ManualResetEventSlim();
         void Cancel(object? sender, ConsoleCancelEventArgs e) { e.Cancel = true; stop.Set(); }
         Console.CancelKeyPress += Cancel;
@@ -156,21 +166,28 @@ internal sealed class DriveBridge : IDisposable
     public void Run(Func<int[]> read, ForceFeedback? feedback, WaitHandle stop, Action<string> report,
         bool terminal = false, string? feedbackError = null)
     {
-        uint profile = view.ReadUInt32(60);
         var thread = Thread.CurrentThread;
         var originalPriority = thread.Priority;
         try
         {
             thread.Priority = ThreadPriority.AboveNormal;
+            using var pacer = new WheelPacer(stop);
             long start = Stopwatch.GetTimestamp(), previous = start, worst = 0;
             int samples = 0, dropped = 0;
+            DriveTelemetry lastGame = default;
             while (!stop.WaitOne(0))
             {
                 Reading? value = null;
                 try
                 {
-                    value = Publish(read);
-                    feedback?.Poll(value.Value, last, session, profile);
+                    value = Publish(read, lastGame);
+                    // Reuse the FFB snapshot for the next S2 publication. Even
+                    // at zero strength the steering curve works without a motor.
+                    if (feedback != null || deadZone != 2)
+                    {
+                        lastGame = DriveTelemetry.Read(out var motion, out var damage, out var engine, out var traction);
+                        feedback?.Poll(value.Value, last, session, profileId, readEnd, lastGame, motion, damage, engine, traction);
+                    }
                     samples++;
                 }
                 catch (LateSampleException)
@@ -205,7 +222,7 @@ internal sealed class DriveBridge : IDisposable
                     worst = samples = dropped = 0;
                     if (terminal && (Console.IsInputRedirected || Console.IsOutputRedirected)) break;
                 }
-                if (stop.WaitOne(4)) break;
+                if (pacer.Wait()) break;
             }
         }
         finally

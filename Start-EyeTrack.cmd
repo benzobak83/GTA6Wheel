@@ -17,7 +17,11 @@ if errorlevel 1 (
 )
 echo ready> ".tracking\ready"
 if /i "%~1"=="--install-only" exit /b 0
-call Start.cmd
+if exist "Start.cmd" (
+  call Start.cmd
+) else (
+  start "" "%~dp0..\GTA6Wheel Launcher.exe"
+)
 exit /b %errorlevel%
 :failed
 if /i "%~1"=="--install-only" exit /b 1

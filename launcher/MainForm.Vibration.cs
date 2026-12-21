@@ -12,8 +12,7 @@ internal sealed partial class MainForm
             Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 5, Margin = Padding.Empty
         };
         for (int i = 0; i < 2; i++) panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-        for (int i = 0; i < 3; i++) panel.RowStyles.Add(new RowStyle(SizeType.Percent, 100f / 3));
-        panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        for (int i = 0; i < 4; i++) panel.RowStyles.Add(new RowStyle(SizeType.Percent, 25));
         panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
 
         var saved = TextLabel(Localize("Автосохранение"));
@@ -55,13 +54,15 @@ internal sealed partial class MainForm
         var idleHz = Add(1, 0, "Частота на холостых", current.IdleHz, VibrationProfile.MinHz, VibrationProfile.MaxHz, Frequency);
         var peak = Add(0, 1, "Сила при 7000 об/мин", current.Peak, 0, VibrationProfile.MaxAmplitude, Strength);
         var peakHz = Add(1, 1, "Частота при 7000 об/мин", current.PeakHz, VibrationProfile.MinHz, VibrationProfile.MaxHz, Frequency);
-        var bump = Add(0, 2, "Сила неровностей", current.Bump, 0, VibrationProfile.MaxAmplitude, Strength);
+        var bump = Add(0, 2, "Сила неровностей", current.Bump, 0, VibrationProfile.MaxBump, Strength);
         var threshold = Add(1, 2, "Порог неровностей", current.Threshold,
             VibrationProfile.MinThreshold, VibrationProfile.MaxThreshold, Threshold);
+        var kickback = Add(0, 3, "Отдача в руль", current.Kickback, 0, VibrationProfile.MaxKickback, n => $"{n}%");
 
         void Apply()
         {
-            roadSettings.Tuning = new(idle.Value, peak.Value, idleHz.Value, peakHz.Value, threshold.Value, bump.Value);
+            roadSettings.Tuning = new(idle.Value, peak.Value, idleHz.Value, peakHz.Value, threshold.Value, bump.Value,
+                kickback.Value);
             if (feedback != null) feedback.Settings = roadSettings.Copy();
             saved.Text = Localize("Сохранение…");
             saved.ForeColor = Muted;
@@ -72,17 +73,18 @@ internal sealed partial class MainForm
         foreach (var slider in panel.Controls.OfType<EffectSlider>())
             slider.ValueChanged += (_, _) => { if (!resetting) Apply(); };
 
-        var help = TextLabel(Localize("Сила указана в процентах от общей силы FFB. Снизьте порог, чтобы чувствовать мелкие неровности."));
+        var help = TextLabel(Localize("Отдача на кочках в % от лимита FFB. 0% оставляет только вибрацию."));
         help.ForeColor = Muted;
-        help.Margin = new Padding(12, 6, 12, 6);
-        panel.SizeChanged += (_, _) => help.MaximumSize = new Size(Math.Max(1, panel.ClientSize.Width - help.Margin.Horizontal), 0);
-        panel.Controls.Add(help, 0, 3);
-        panel.SetColumnSpan(help, 2);
+        help.AutoSize = false;
+        help.Dock = DockStyle.Fill;
+        help.TextAlign = ContentAlignment.MiddleLeft;
+        help.Margin = new Padding(12, 0, 12, 0);
+        panel.Controls.Add(help, 1, 3);
         var reset = new Button { Text = Localize("По умолчанию"), Anchor = AnchorStyles.Right, Margin = new Padding(0, 0, 12, 0) };
         StyleButton(reset);
         reset.Click += (_, _) =>
         {
-            var defaults = new VibrationProfile();
+            var defaults = VibrationProfile.DrivingDefaults;
             resetting = true;
             idle.Value = defaults.Idle;
             peak.Value = defaults.Peak;
@@ -90,6 +92,7 @@ internal sealed partial class MainForm
             peakHz.Value = defaults.PeakHz;
             bump.Value = defaults.Bump;
             threshold.Value = defaults.Threshold;
+            kickback.Value = defaults.Kickback;
             resetting = false;
             Apply();
         };

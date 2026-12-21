@@ -120,6 +120,7 @@ public class ForceFeedbackTests
         public long Now, Expires;
         public bool FailStop, FailRenew, Disposed;
         public bool Registered, QueuedTap, DenyKey;
+        public Action? OnRegister, OnRenew;
         public int Output => Now < Expires ? Last : 0;
 
         public void RegisterStopKey()
@@ -127,6 +128,7 @@ public class ForceFeedbackTests
             Assert.False(Registered);
             if (DenyKey) throw new IOException("F9");
             Registered = true;
+            OnRegister?.Invoke();
         }
 
         public bool PumpMessages()
@@ -143,6 +145,7 @@ public class ForceFeedbackTests
             if (FailRenew) throw new IOException("renew");
             Calls++;
             Last = command;
+            OnRenew?.Invoke();
             if (restart) Expires = Now + ForceDevice.InitialParameters().Duration / 1000;
             return command;
         }
@@ -156,6 +159,79 @@ public class ForceFeedbackTests
         }
 
         public void Dispose() { Disposed = true; Registered = false; }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void LateRegistrationOrDriverCallCannotExtendAStaleLease(bool onRegister)
+    {
+        var motor = new Motor();
+        using var feedback = new ForceFeedback(() => motor, 7500, TextWriter.Null, 1000,
+            terminal: false, clock: () => motor.Now);
+        void Tick(int t)
+        {
+            motor.Now = t;
+            var frame = new DriveTelemetry((ulong)t * 2, DriveTelemetry.Protocol, 1, 500,
+                60, 900, t, 1000, (uint)t, 55, 20, 1, 77);
+            feedback.Update(frame, new(.25, 0, 0), t, 60, 55, 77, false);
+        }
+        if (onRegister) motor.OnRegister = () => motor.Now += 101;
+        for (int t = 1000; t <= 1150; t += 5) Tick(t);
+        if (!onRegister)
+        {
+            Assert.True(feedback.Enabled);
+            motor.OnRenew = () => motor.Now += 101;
+            Tick(1155);
+        }
+        Assert.False(feedback.Enabled);
+        Assert.False(motor.Registered);
+        Assert.Equal(onRegister ? 0 : 2, motor.Calls);
+        Assert.Equal(1, motor.Stops);
+    }
+
+    [Fact]
+    public void JournalKeepsLegacyColumnsAndRecordsTheActualCommandAndStop()
+    {
+        var temp = Directory.CreateTempSubdirectory();
+        try
+        {
+            var motor = new Motor();
+            var controls = new FeedbackControls();
+            string path = Path.Combine(temp.FullName, "force-road-test.csv");
+            using (var journal = new FeedbackJournal(path))
+            using (var feedback = new ForceFeedback(() => motor, 7500, TextWriter.Null, 1000,
+                terminal: false, controls: controls, journal: journal))
+            {
+                for (int i = 0; i <= 70; i++)
+                {
+                    long now = motor.Now = 1000 + i * 5;
+                    var data = new DriveTelemetry((ulong)(2 + i * 2), DriveTelemetry.Protocol, 1, 500,
+                        60, 900, now, 1000, (uint)i + 1, 55, 20, 1, 77);
+                    feedback.Update(data, new(.25, 0, 0), now - 2, 60, 55, 77, i == 70, now, readEnd: now - 1);
+                    Assert.Equal(motor.Output, controls.Command);
+                }
+                Assert.False(feedback.Requested);
+                Assert.Equal(0, journal.Dropped);
+            }
+            var legacy = File.ReadAllLines(path);
+            var diag = File.ReadAllLines(Path.Combine(temp.FullName, "diagnostics-v1-force-road-test.csv"));
+            Assert.All(legacy, line => Assert.Equal(46, line.Split(',').Length));
+            Assert.Equal(legacy.Length + 1, diag.Length);
+            Assert.All(diag, line => Assert.Equal(27, line.Split(',').Length));
+            Assert.EndsWith(",kickback", diag[0]);
+            var row = diag[^2].Split(',');
+            Assert.Equal("sample", row[0]);
+            Assert.Equal("1343", row[2]);
+            Assert.Equal("1344", row[3]);
+            Assert.Equal("1345", row[6]);
+            Assert.Equal(legacy[^1].Split(',')[12], row[23]);
+            Assert.Equal("-1950", row[23]); // 195 ms at the default 100%/s, below the activation cap.
+            Assert.True(int.Parse(row[19]) < int.Parse(row[23]));
+            Assert.StartsWith("stop,", diag[^1]);
+            Assert.Contains("F9", diag[^1]);
+        }
+        finally { temp.Delete(true); }
     }
 
     private sealed class Rig
@@ -320,25 +396,56 @@ public class ForceFeedbackTests
     {
         foreach (int side in new[] { -1, 1 })
         {
-            var rig = new Rig(limit);
+            // A fast driving ramp isolates the independent 500 ms activation cap.
+            var rig = new Rig(limit, controls: new() { Settings = new() { RiseRate = 1000 } });
+            rig.Feedback.ApplyControls();
             rig.WaitForAutoStart();
             Assert.True(rig.Feedback.Enabled);
             Assert.Equal(0, rig.Motor.Output);
             int steady = Math.Abs(RoadSample(side, 0, 36, limit).Final);
             if (limit == 10_000) Assert.True(steady > 5000);
-            for (int i = 1; i <= limit / 25 + 1; i++)
+            for (int i = 1; i <= 50; i++)
             {
                 rig.Tick(x: side, elapsed: 10);
-                Assert.Equal(-side * Math.Min(i * 25, steady), rig.Motor.Output);
+                Assert.Equal(-side * Math.Min(i * limit / 50, steady), rig.Motor.Output);
             }
             rig.Tick(x: -side);
             Assert.Equal(0, rig.Motor.Output);
             rig.Tick(x: -side);
-            Assert.InRange(side * rig.Motor.Output, 1, 13);
+            Assert.Equal(500, side * rig.Motor.Output);
             rig.Tick(f9: true);
             Assert.Equal(0, rig.Motor.Output);
             Assert.False(rig.Feedback.Enabled);
         }
+    }
+
+    [Fact]
+    public void LiveRiseRateChangesBypassOnlyTheDrivingRampAndRearmAfterFocusLoss()
+    {
+        var controls = new FeedbackControls();
+        var rig = new Rig(10000, controls: controls);
+        using var feedback = rig.Feedback;
+        rig.WaitForAutoStart();
+        for (int i = 0; i < 50; i++) rig.Tick(elapsed: 10);
+        controls.Settings = new() { RiseRate = 250 };
+        feedback.ApplyControls();
+        rig.Tick(x: 1, elapsed: 4);
+        Assert.Equal(-100, rig.Motor.Output);
+        controls.Settings = new() { RiseRate = 0 };
+        feedback.ApplyControls();
+        rig.Tick(x: 1, elapsed: 4);
+        Assert.Equal(RoadSample(1, 0, 36, 10000).Final, rig.Motor.Output);
+        rig.Tick(x: -1);
+        Assert.Equal(0, rig.Motor.Output);
+        rig.Tick(x: -1);
+        Assert.Equal(RoadSample(-1, 0, 36, 10000).Final, rig.Motor.Output);
+        rig.Tick(foreground: 0);
+        Assert.Equal(0, rig.Motor.Output);
+        rig.WaitForAutoStart();
+        rig.Tick(x: 1, elapsed: 10);
+        Assert.Equal(-200, rig.Motor.Output);
+        rig.Tick(f9: true);
+        Assert.Equal(0, rig.Motor.Output);
     }
 
     [Fact]
@@ -461,6 +568,23 @@ public class ForceFeedbackTests
     }
 
     [Fact]
+    public void CompletedWheelReadDeterminesDampingDespiteDelayedProcessing()
+    {
+        var rig = new Rig();
+        using var feedback = rig.Feedback;
+        rig.Arm();
+        long start = rig.Motor.Now;
+        var frame = rig.Data with { Sequence = rig.Data.Sequence + 2, Frame = rig.Data.Frame + 1, Stamp = start + 4 };
+        feedback.Update(frame, new(.104, 0, 0), start + 3, 60, 55, 77, false, start + 20, readEnd: start + 4);
+        var row = rig.Log.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries).Last();
+        var expected = RoadSample(.104, 1, 36, 1000);
+        Assert.Equal(FormattableString.Invariant($"{expected.Damping:F3}"), row.Split(',')[11]);
+        feedback.Update(frame, new(.105, 0, 0), start + 4, 60, 55, 77, false, start + 21, readEnd: start + 4);
+        Assert.False(feedback.Enabled);
+        Assert.Equal(0, rig.Motor.Output);
+    }
+
+    [Fact]
     public void DampingUsesProcessingIntervalEvenWhenReadStartedEarlier()
     {
         var rig = new Rig();
@@ -485,7 +609,7 @@ public class ForceFeedbackTests
         Assert.Equal(0, rig.Motor.Output);
         Assert.Equal(1, rig.Motor.Calls);
         rig.Tick(x: -.8, gas: .7, elapsed: 10);
-        Assert.Equal(25, rig.Motor.Output);
+        Assert.Equal(20, rig.Motor.Output);
     }
 
     [Fact]
@@ -680,8 +804,8 @@ public class ForceFeedbackTests
     {
         var rig = new Rig(100);
         rig.Arm();
-        rig.Tick(x: .1, elapsed: 20);
-        rig.Tick(x: .1, elapsed: 20);
+        rig.Tick(x: .1, elapsed: 40);
+        rig.Tick(x: .1, elapsed: 40);
         var rows = rig.Log.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
         Assert.Equal(5, rows.Length);
         var columns = rows.Last().Split(',');
@@ -847,5 +971,29 @@ public class ForceFeedbackTests
             if (!process.HasExited) { process.Kill(); await process.WaitForExitAsync(); }
         }
         Assert.Equal(default, DriveTelemetry.Read(name));
+    }
+
+    [Theory]
+    [InlineData(4)]
+    [InlineData(100)]
+    public void FastRetryAfterRenewFailureStartsANewLease(int delay)
+    {
+        var rig = new Rig(7500, controls: new() { Settings = new() { RiseRate = 1000 } });
+        rig.Feedback.ApplyControls();
+        rig.Arm();
+        for (int i = 0; i < 600; i++) rig.Tick(x: .25, elapsed: 4);
+        Assert.True(rig.Motor.Output < -1000);
+        rig.Motor.FailRenew = true;
+        rig.Tick(x: .25, elapsed: 4);
+        Assert.False(rig.Feedback.Requested);
+        rig.Motor.FailRenew = false;
+        rig.Feedback.SetRequested(true);
+        rig.Tick(x: .25, elapsed: delay);
+        Assert.False(rig.Feedback.Enabled);
+        for (int i = 0; i < 38; i++) rig.Tick(x: .25, elapsed: 4);
+        Assert.True(rig.Feedback.Enabled);
+        Assert.Equal(0, rig.Motor.Output);
+        rig.Tick(x: .25, elapsed: 4);
+        Assert.Equal(-60, rig.Motor.Output);
     }
 }

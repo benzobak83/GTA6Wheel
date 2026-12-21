@@ -5,12 +5,12 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/benzobak83/GTA6Wheel/releases/download/v0.13.0/GTA6Wheel-0.13.0.2-win-x64.zip">Download for Windows x64</a></strong> ·
+  <strong><a href="https://github.com/benzobak83/GTA6Wheel/releases/download/v0.13.0/GTA6Wheel-0.13.0.2-win-x64.zip">Stable 0.13.0.2 for Windows x64</a></strong> ·
   <a href="https://benzobak83.github.io/GTA6Wheel/">Website</a> ·
   <a href="https://benzobak83.github.io/GTA6Wheel/demo/">FOV demo</a> ·
   <a href="#installation">Installation</a> ·
   <a href="#wheel-compatibility">Wheel compatibility</a> ·
-  <a href="https://github.com/benzobak83/GTA6Wheel/releases/tag/v0.13.0">Release notes</a>
+  <a href="CHANGELOG.md">What's new in 0.14.0-preview</a>
 </p>
 
 **GTA6Wheel** brings steering wheels and pedals to GTA VI story mode on Windows.
@@ -30,7 +30,11 @@ Steering felt unnatural in GTA VI with off-the-shelf racing sim settings. We tun
 
 ## Make the wheel your own
 
-On the **Drive** tab, you can adjust overall strength and fine-tune **nine effects** individually. Steering resistance, engine vibration, impacts, understeer and slides each have their own slider.
+On **Drive**, set overall strength and the steering dead zone before starting. During the drive, you can change **FFB rise rate**, tune nine effects and adjust vibration without restarting.
+
+**New in 0.14.0-preview** · On rough pavement the wheel can give a short sideways tug and then ease back. Open **Drive → Tune vibration**. **Bump strength** controls the vibration, while **Steering kickback** controls the tug. New profiles start at **50%** and **15%** respectively. If your saved vibration profile has no kickback setting, it stays at **0%** until you change it.
+
+The **FFB command** meter below the wheel shows the calculated force before driver inversion. Left is negative, right is positive and the two marks show your limit. The percentage uses the full command range. Actual torque depends on your wheel and driver.
 
 <p align="center">
   <img src="docs/readme/launcher-en.png" width="100%" alt="The Drive tab shows a Thrustmaster T300RS with Sim Pedals, nine force feedback sliders and the dynamic FOV switch.">
@@ -39,7 +43,7 @@ On the **Drive** tab, you can adjust overall strength and fine-tune **nine effec
 ## What else will you feel through the wheel?
 
 - 🚦 **At the lights**, the wheel hums gently at idle. Press the throttle and the hum quickens as the revs climb.
-- 🌉 **Over a jump**, the steering goes light. You’ll feel a thump as the tires touch down.
+- 🌉 **Over a jump**, the steering goes light. You’ll feel a thump as the tires touch down. Landing no longer triggers a second bump on flat ground.
 - 🛞 **After a puncture**, the wheel pulls toward the damaged front tire. The faster you go, the faster it shakes.
 
 <details>
@@ -49,17 +53,22 @@ On the **Drive** tab, you can adjust overall strength and fine-tune **nine effec
 
 **Slides.** When the rear steps out, the wheel pulls into the slide. It’s up to you to catch it.
 
-**Side impacts.** A hard hit can leave the wheel pulling to one side until you repair the car or start a new drive.
+**Side impacts.** A hard hit can leave the wheel pulling to one side until you repair the car or start a new drive. The mod uses game frame times to match a sudden change in speed with delayed collision data.
 
 </details>
 
 <details>
-<summary><strong>Engine vibration and road feel · screenshot</strong></summary>
+<summary><strong>Bumps, steering kickback and engine vibration · screenshot</strong></summary>
 
-Open **Drive → Tune vibration**. Set the strength and frequency at idle and at 7000 RPM. The bump threshold determines how small a bump you can feel. All six settings save automatically.
+Try the same rough patch twice. Under **Drive → Tune vibration**, set **Steering kickback** to 0% for the first pass, then try 15%. Leave **Bump strength** unchanged. The mod estimates the direction from body motion corrected for cornering. A strong bump can produce an 80 ms stroke and a gentler 120 ms return. Losing road contact cancels the stroke.
+
+- **Missing small bumps?** Lower **Bump threshold** from 0.150 g. If **All effects → Vibration** is at 0%, both effects are off.
+- **Want a stronger tug?** Raise **Steering kickback** gradually. Both strength sliders range from 0 to 50% of the FFB limit. The first 8% of bump strength uses the vibration channel. The rest and the sideways tug share the main force limit and rise rate. A slow rise rate can soften short jolts.
+
+**Defaults** restores all seven settings here. Along with 50% bump strength, 15% kickback and a 0.150 g threshold, it restores engine vibration at idle (3.4%, 12 Hz) and 7000 RPM (6.4%, 17 Hz). **All effects → Engine** scales both amplitudes. Changes save automatically.
 
 <p align="center">
-  <img src="docs/readme/tune-en.png" width="100%" alt="GTA6Wheel vibration settings with engine and bump strength on the left, frequencies and bump threshold on the right.">
+  <img src="docs/readme/tune-en.png" width="100%" alt="Tune vibration with bump strength at 50%, steering kickback at 15% and a 0.150 g threshold.">
 </p>
 
 </details>
@@ -103,9 +112,9 @@ Use a **DirectInput** wheel with pedals plugged into the base or a separate USB 
 
 **You’ll need** Windows x64, GTA VI 1.0.2.1 in offline story mode and VODKA with [VISE](https://github.com/letilav0/VISE/releases) (ABI 1.5 or later in the 1.x series).
 
-1. **Connect your wheel and pedals.** Close the game, [download the ZIP](https://github.com/benzobak83/GTA6Wheel/releases/download/v0.13.0/GTA6Wheel-0.13.0.2-win-x64.zip), extract it to a new folder and run **Start.cmd**.
+1. **Connect your wheel and pedals.** Close the game and extract the whole ZIP to a new folder. For [GTA6Wheel-0.14.0-preview-win-x64.zip](https://github.com/benzobak83/GTA6Wheel/releases), run **GTA6Wheel Launcher.exe**. Keep **Data** (plugin and tracking) and **Docs** (manuals and licenses) next to it. For [stable 0.13.0.2](https://github.com/benzobak83/GTA6Wheel/releases/download/v0.13.0/GTA6Wheel-0.13.0.2-win-x64.zip), use **Start.cmd**.
 2. **Set up the wheel.** Open **Wheel and pedals → Calibrate** and save the result. Then select **Vodka plugin → Install** and choose the folder containing `vodka.exe`.
-3. **Start your drive.** Set overall strength to the minimum. Click **Start driving**, leave the window open and launch story mode through VODKA. Release both pedals before taking the driver’s seat.
+3. **Start your drive.** Set **Overall FFB strength** to **1%** for the direction check. Click **Start driving**, leave the window open and launch story mode through VODKA. Release both pedals before taking the driver’s seat.
 
 > **Check the force direction before your first drive.** With the car stopped, turn the wheel slightly. If it pulls away from center, press **F9** to cut the force and check the FFB inversion setting.
 
@@ -120,7 +129,7 @@ If the launcher opens in Russian, click **English** in the top right.
 
 If the wheel pulls away from center, stop the session. Under **Buttons and FFB…**, toggle **Invert FFB force**, save and repeat the test at 1%.
 
-Release both pedals when returning from pause or Alt+Tab. Next time, open **Start.cmd → Start driving**. Your calibration is saved.
+Release both pedals when returning from pause or Alt+Tab. Next time, open **GTA6Wheel Launcher.exe → Start driving**. Your calibration is saved.
 
 </details>
 
@@ -146,11 +155,19 @@ Release both pedals after leaving the vehicle. On foot, throttle moves you forwa
 <details>
 <summary><strong>Force feedback strength and effects</strong></summary>
 
-**F9** turns off force feedback. Click **Enable FFB** to restore it. Use the sliders to change individual effects in 25% steps. Adjust overall strength in 1% steps before starting. Use the arrow keys for precise changes.
+**Before driving**, set **Overall FFB strength** on **Drive** from 0 to 100% in 1% steps. New profiles start at 75%. Use 1% to check the direction. At 0% steering and pedals still work with force off. To add force after starting at 0%, stop driving, set a positive strength and start again.
 
-**Understeer** lightens the wheel when the car keeps turning less than expected for the steering angle and speed. Try the same corner at 100% and 0% to compare. **Slide** separately adjusts countersteer when the rear steps out.
+**During a drive with FFB**, press **F9** to cut active force. It stays off until you select **Enable FFB**. After a retry, the launcher checks the connection and starts from zero. On activation and after a pause, the main force limit ramps up for 500 ms, even with **Unlimited** selected.
 
-**Engine** adds a light vibration at idle that gets faster and stronger as RPM rises. **Shifts** adds a short pulse when RPM drops sharply under throttle, suggesting an upshift. Both effects require the updated plugin. With FFB active, the launcher shows RPM below the Shifts slider. A dash means the reading is unavailable.
+**FFB rise rate** controls how quickly the main force builds. Choose a rate from 25 to 2000%/s. At the default **100%/s**, a rise from zero to half scale takes 500 ms. **Unlimited** can cause sudden jolts. The strength limit still applies.
+
+**Drive → All effects** lets you set **Steering dead zone** from 0 to 15% on each side before driving. Start at 0%. If the axis jitters, try 1–2%. This works with FFB off. The wheel indicator still shows the physical angle.
+
+**Reset effects** restores only the nine effect sliders. They move in 25% steps. Centering starts at 75%, Damping and Low forces at 50%, Engine at 25% and the other five effects at 100%. Overall strength, rise rate, dead zone and vibration tuning stay unchanged. These settings save automatically and apply across wheels.
+
+**Understeer** lightens the wheel when the car has been turning less than expected for over 120 ms. The timer starts with the first sign of lost response. You can feel the unloading even while force is still building. A brief gap in chassis data no longer causes a false drop when data returns. **Slide** separately controls countersteer when the rear steps out.
+
+**Engine** adds a light vibration at idle that gets faster and stronger as RPM rises. **Shifts** adds a short pulse when RPM drops sharply under throttle, suggesting an upshift. Both effects require the plugin from 0.13.0.2. With FFB active, the launcher shows RPM on the Drive tab. A dash means the reading is unavailable.
 
 </details>
 
@@ -159,7 +176,7 @@ Release both pedals after leaving the vehicle. On foot, throttle moves you forwa
 
 Dynamic FOV activates when GTA6Wheel detects compatible camera code in Vodka. Tap **Share** (under 0.4 s) or press **F7** for first person. GTA6Wheel adjusts the native lens. The game controls seating position, clipping and steering wheel placement.
 
-Toggle **Dynamic FOV** on the **Drive** tab. Click the range beside the switch to open **Camera → Cockpit view** and adjust the horizontal angles at 16:9, start and end speeds, and smoothing. By default the view widens smoothly from 90° to 110° between 20 and 160 km/h. Increase smoothing (default 350 ms) for slower changes. **Apply** saves `%LOCALAPPDATA%\GTA6Wheel\fov-native.json` and updates the running bridge.
+Toggle **Dynamic FOV** on the **Drive** tab. Click the range beside the switch (labelled **FOV** in a narrow window) to open **Camera → Cockpit view** and adjust the horizontal angles at 16:9, start and end speeds, and smoothing. By default the view widens smoothly from 90° to 110° between 20 and 160 km/h. Increase smoothing (default 350 ms) for slower changes. **Apply** saves `%LOCALAPPDATA%\GTA6Wheel\fov-native.json` and updates the running bridge.
 
 Hold **Share** and press the D-pad or keyboard arrows, or use **Ctrl + arrow**. ↑/↓ temporarily change the angle by 2° within 70–120°, ← restores the Vodka setting, and → restores the saved profile without trim.
 
@@ -172,7 +189,7 @@ The plugin verifies the Vodka build and adjusts the native FOV scale in process 
 
 This optional feature needs a webcam, Python 3.12 x64 with Tk and the `py` command, and internet access during setup.
 
-1. Mount the camera centrally above or below the screen. Under **Head Look**, click **Install tracking**, then **Set up Head Look…**.
+1. Mount the camera centrally above or below the screen. Under **Camera → Head Look**, click **Install tracking**, then **Set up Head Look…**.
 2. If you have multiple cameras, select one from the list. Look straight ahead while the tracker finds the center. Turn your head to check the preview and click **Save and close**.
 3. Select **Enable while driving** and click **Start driving**. The camera starts disabled each time you open the launcher.
 
@@ -186,7 +203,7 @@ Head Look works from the driver’s seat. Frames are processed locally and never
 **Tested with simulated UDP packets only. The full setup with OpenTrack and GTA VI has not been tested.** This mode works without the built-in webcam module, Python or a virtual controller.
 
 1. Run [OpenTrack](https://github.com/opentrack/opentrack/releases) on the same PC. Choose your usual input and filter. Set **Output → UDP over network** to `127.0.0.1`, port `4242`, and click **Start**.
-2. In GTA6Wheel, select **Head Look → OpenTrack (UDP) → Test signal**. Turn your head. Yaw should increase to the right and Pitch should increase when looking up. The display also shows the incoming packet rate in Hz.
+2. In GTA6Wheel, select **Camera → Head Look → OpenTrack (UDP) → Test signal**. Turn your head. Yaw should increase to the right and Pitch should increase when looking up. The display also shows the incoming packet rate in Hz.
 3. Click **Stop test** before changing the port or axes. Use **Invert X**, **Invert Y** or **Horizontal only** as needed. Adjust curves, dead zones and filtering in OpenTrack.
 4. Check **Enable while driving** and click **Start driving**. In offline story mode, take the driver’s seat and focus the game. Look straight ahead and hold **PS** for 0.75 s to set a local center for this drive.
 
@@ -200,6 +217,8 @@ Only yaw (±110°) and pitch (±45°) affect the view. If the stream stops, GTA6
 <summary><strong>Troubleshooting the wheel, plugin or controls</strong></summary>
 
 - **Wheel missing?** Open **Devices… → Refresh list** and select it manually. If it’s missing there too, check the driver, USB connection and PC mode in `joy.cpl`.
+- **Force direction unknown?** Open **Wheel and pedals → Buttons and FFB…**, check **Invert FFB force** and save again. An invalid button assignment no longer changes force direction. If direction is uncertain, the launcher blocks FFB. If the saved strength file is invalid, strength falls back to 0%.
+- **Force feels uneven?** GTA6Wheel aims to read the wheel every 4 ms. It uses a high-resolution timer when available and skips missed polls. Windows timing can vary. For a drive with FFB, check `force-road-*.csv` and `diagnostics-v1-force-road-*.csv` under `%LOCALAPPDATA%\GTA6Wheel`. The background log records the requested `kickback`, final `command` and stop `reason`. [Reading the logs and testing FFB](docs/manual.en.md#s3--force-feedback-testing)
 - **Plugin won’t install?** Close the game and check that the selected folder contains both `vodka.exe` and `vise_core.dll`. The plugin needs VISE ABI 1.5 or later in the 1.x series.
 - **Car won’t move?** Check that Vodka has the GTA6Wheel plugin enabled. Return to the game and release WASD, the left stick and the triggers.
 
@@ -208,7 +227,7 @@ Only yaw (±110°) and pitch (±45°) affect the view. If the stream stops, GTA6
 <details>
 <summary><strong>Updating and uninstalling the mod</strong></summary>
 
-Close the game. To update, extract the new archive into its own folder, open **Start.cmd** and select **Update** under **Vodka plugin**. Engine and shift effects require the plugin from build 0.13.0.2. Install tracking in the new folder if you use it.
+Extract the new ZIP into a separate folder and open **GTA6Wheel Launcher.exe**. Keep the Vodka plugin from 0.13.0.2. For older versions, close the game and select **Vodka plugin → Update** to enable engine and shift effects. Install tracking in the new folder if you use it. Check the launcher version in the title bar. Settings carry over automatically. If your settings differ from the screenshot, **Reset effects** and **Tune vibration → Defaults** apply to separate groups.
 
 To uninstall, click **Remove** in the same section, close GTA6Wheel and delete its folder. Your calibration and settings remain in `%LOCALAPPDATA%\GTA6Wheel`.
 

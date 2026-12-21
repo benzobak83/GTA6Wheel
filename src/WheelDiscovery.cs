@@ -81,6 +81,9 @@ internal static class WheelDiscovery
 
 internal sealed record WheelSettings(int[] Mapping, bool InvertForce = false)
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal bool DirectionKnown { get; init; } = true;
+
     internal static WheelSettings Defaults(WheelKit kit) => new(WheelButtons.Defaults(kit.T300));
 }
 
@@ -93,8 +96,36 @@ internal sealed class DeviceStore(string directory)
 
     internal WheelSettings LoadWheel(WheelKit kit)
     {
-        var settings = Load<WheelSettings>(Settings(kit));
-        return settings != null && WheelButtons.Valid(settings.Mapping) ? settings : WheelSettings.Defaults(kit);
+        var defaults = WheelSettings.Defaults(kit);
+        try
+        {
+            // A damaged binding must never silently reverse the motor. Read its
+            // polarity independently, including when Mapping cannot deserialize.
+            using var document = JsonDocument.Parse(File.ReadAllText(Settings(kit)));
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return defaults with { DirectionKnown = false };
+            var flags = root.EnumerateObject().Where(p => p.NameEquals(nameof(WheelSettings.InvertForce))).ToArray();
+            bool known = flags.Length == 1 && flags[0].Value.ValueKind is JsonValueKind.True or JsonValueKind.False;
+            var settings = defaults with { DirectionKnown = known, InvertForce = known && flags[0].Value.GetBoolean() };
+            if (root.TryGetProperty(nameof(WheelSettings.Mapping), out var buttons))
+            {
+                try
+                {
+                    var map = buttons.Deserialize<int[]>();
+                    if (WheelButtons.Valid(map)) return settings with { Mapping = map! };
+                }
+                catch (JsonException) { }
+            }
+            return settings;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return defaults; // First use, no saved override.
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return defaults with { DirectionKnown = false };
+        }
     }
 
     internal void SaveWheel(WheelKit kit, WheelSettings settings)

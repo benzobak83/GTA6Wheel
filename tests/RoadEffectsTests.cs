@@ -100,11 +100,31 @@ public class RoadEffectsTests
         road.Sample(0, 0, 20, 100, 10000, Straight(), Intact);
         road.Sample(0, 0, 20, 130, 10000, m, Intact);
         var first = road.Sample(0, 0, 20, 130, 10000, m, Intact, 150);
-        var returnStroke = road.Sample(0, 0, 20, 130, 10000, m, Intact, 200);
+        road.Sample(0, 0, 20, 195, 10000, m, Intact);
+        var returnStroke = road.Sample(0, 0, 20, 260, 10000, m, Intact);
         Assert.True(first.Detail < -200 && returnStroke.Detail > 70);
-        Assert.Equal(0, road.Sample(0, 0, 20, 210, 10000, m with { AllWheels = 0 }, Intact).Final);
+        Assert.Equal(0, road.Sample(0, 0, 20, 270, 10000, m with { AllWheels = 0 }, Intact).Final);
         road.Reset();
-        Assert.Equal(0, road.Sample(0, 0, 20, 220, 10000, m, Intact).Final);
+        Assert.Equal(0, road.Sample(0, 0, 20, 280, 10000, m, Intact).Final);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(1)]
+    public void SharpBumpAfterRippleFollowsSideImpulseAndFinishesOneStroke(int side)
+    {
+        var road = new RoadFeedback(1000);
+        var ripple = Straight() with { Vz = .015f };
+        var jolt = Straight() with { Vx = .2f * side, Vz = .2f };
+        road.Sample(0, 0, 20, 100, 7500, Straight(), Intact);
+        road.Sample(0, 0, 20, 130, 7500, ripple, Intact);
+        Assert.InRange(road.Sample(0, 0, 20, 130, 7500, ripple, Intact, 155).Detail, -150, -100);
+        road.Sample(0, 0, 20, 160, 7500, jolt, Intact);
+        int At(int time) => road.Sample(0, 0, 20, time, 7500, jolt, Intact).Detail * side;
+        Assert.InRange(At(200), 400, 413);
+        Assert.InRange(At(250), -50, 0);
+        Assert.InRange(At(290), -413, -400);
+        Assert.Equal(0, At(335));
     }
 
     [Fact]
@@ -159,15 +179,15 @@ public class RoadEffectsTests
         for (int i = 0; i < 2000; i++)
         {
             int sign = (i / 35) % 2 == 0 ? 1 : -1;
-            int next = mixer.Mix(new(0, 0, 1000 * sign, 80 * sign), 1000, .005, 1);
+            int next = mixer.Mix(new(0, 0, 1000 * sign, 80 * sign), 1000, .005);
             Assert.InRange(next, -1000, 1000);
             Assert.True(last * next >= 0);
             last = next;
         }
         mixer = default;
-        Assert.Equal(110, mixer.Mix(new(0, 0, 800, 800), 10000, .005, 0));
-        Assert.Equal(12, mixer.Mix(new(10000, 0, 10000), 10000, .005, 0));
-        Assert.Equal(0, mixer.Mix(new(0, 0, 0), 0, .01, 0));
+        Assert.Equal(110, mixer.Mix(new(0, 0, 800, 800), 10000, .005));
+        Assert.Equal(50, mixer.Mix(new(10000, 0, 10000), 10000, .005));
+        Assert.Equal(0, mixer.Mix(new(0, 0, 0), 0, .01));
     }
 
     [Fact]

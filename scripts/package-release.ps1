@@ -1,4 +1,8 @@
-param([string]$OutputDirectory)
+param(
+    [string]$OutputDirectory,
+    [string]$PublishedPlugin,
+    [string]$PublishedPluginSha256
+)
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -22,20 +26,50 @@ try {
 
     $bundle = Join-Path $stage 'bundle'
     $null = New-Item -ItemType Directory -Path $bundle
-    Copy-Item -LiteralPath "$publish\GTA6Wheel.Launcher.exe", "$root\LICENSE", "$root\THIRD-PARTY-NOTICES.md", "$root\THIRD-PARTY-NOTICES.ru.md" -Destination $bundle
-    Copy-Item -LiteralPath "$publish\plugin", "$root\licenses" -Destination $bundle -Recurse
-    Copy-Item -LiteralPath "$root\Start.cmd", "$root\Start-EyeTrack.cmd", "$root\CHANGELOG.md", "$root\CHANGELOG.ru.md" -Destination $bundle
-    $docs = New-Item -ItemType Directory -Path "$bundle\docs"
-    Copy-Item -LiteralPath "$root\docs\launcher.png" -Destination $docs.FullName
-    Copy-Item -LiteralPath "$root\docs\readme" -Destination $docs.FullName -Recurse
-    $tracking = New-Item -ItemType Directory -Path "$bundle\tracking"
-    Copy-Item -LiteralPath "$root\tracking\tracker.py", "$root\tracking\setup_ui.py", "$root\tracking\requirements.txt", "$root\tracking\options.json", "$root\tracking\english.json" -Destination $tracking.FullName
+    # Keep one unambiguous entry point. Use a clean staging tree so existing
+    # developer outputs, console executables and backups never enter the ZIP.
+    $launcher = 'GTA6Wheel Launcher.exe'
+    $data = (New-Item -ItemType Directory -Path "$bundle\Data").FullName
+    $docs = (New-Item -ItemType Directory -Path "$bundle\Docs").FullName
+    Copy-Item -LiteralPath "$publish\GTA6Wheel.Launcher.exe" -Destination (Join-Path $bundle $launcher)
+    Copy-Item -LiteralPath "$publish\plugin" -Destination $data -Recurse
+    # For launcher-only releases, preserve the installed binary's exact identity.
+    # Rebuilding unchanged C sources can change the PE timestamp and PDB ID.
+    if ($PublishedPlugin -or $PublishedPluginSha256) {
+        if (!$PublishedPlugin -or $PublishedPluginSha256 -notmatch '^[a-fA-F0-9]{64}$') {
+            throw 'Supply both the published ASI and its verified SHA-256'
+        }
+        $bundledPlugin = Join-Path $data 'plugin\bin\GTA6Wheel.asi'
+        Copy-Item -LiteralPath $PublishedPlugin -Destination $bundledPlugin -Force
+        if ((Get-FileHash -LiteralPath $bundledPlugin -Algorithm SHA256).Hash -ne $PublishedPluginSha256) {
+            throw 'Published plugin SHA-256 mismatch'
+        }
+    }
+    Copy-Item -LiteralPath "$root\Start-EyeTrack.cmd" -Destination $data
+    $tracking = (New-Item -ItemType Directory -Path "$data\tracking").FullName
+    Copy-Item -LiteralPath "$root\tracking\tracker.py", "$root\tracking\setup_ui.py", "$root\tracking\requirements.txt", "$root\tracking\options.json", "$root\tracking\english.json" -Destination $tracking
+    Copy-Item -LiteralPath "$root\LICENSE", "$root\CHANGELOG.md", "$root\CHANGELOG.ru.md" -Destination $docs
+    Copy-Item -LiteralPath "$root\licenses", "$root\docs\readme" -Destination $docs -Recurse
+    Copy-Item -LiteralPath "$root\docs\launcher.png" -Destination $docs
+    foreach ($manual in 'manual.en.md', 'manual.ru.md') {
+        $text = Get-Content -LiteralPath "$root\docs\$manual" -Raw -Encoding UTF8
+        $text = $text.Replace('](../README', '](README')
+        # Commands for a source checkout aren't shipped in the portable folder.
+        $text = $text -replace '\[(Start-[\w-]+\.cmd)\]\(\.\./\1\)', '$1'
+        Set-Content -LiteralPath (Join-Path $docs $manual) -Value $text -Encoding UTF8
+    }
+    foreach ($notice in 'THIRD-PARTY-NOTICES.md', 'THIRD-PARTY-NOTICES.ru.md') {
+        $text = Get-Content -LiteralPath (Join-Path $root $notice) -Raw -Encoding UTF8
+        Set-Content -LiteralPath (Join-Path $docs $notice) -Encoding UTF8 -Value $text.Replace('](tracking/', '](../Data/tracking/')
+    }
     foreach ($readmeName in 'README.md', 'README.ru.md') {
         $readme = (Get-Content -LiteralPath (Join-Path $root $readmeName) -Raw -Encoding UTF8) -split '<!-- source-build -->', 2
-        if ($readme.Count -ne 2 -or !$readme[0].Contains("$name.zip")) {
+        if ($readme.Count -ne 2 -or !$readme[0].Contains($launcher) -or
+            ($version -notmatch '-' -and !$readme[0].Contains("$name.zip"))) {
             throw "Update the release archive name and source-build marker in $readmeName"
         }
-        Set-Content -LiteralPath (Join-Path $bundle $readmeName) -Value $readme[0].TrimEnd() -Encoding UTF8
+        $text = $readme[0].TrimEnd().Replace('src="docs/', 'src="').Replace('srcset="docs/', 'srcset="').Replace('](docs/', '](')
+        Set-Content -LiteralPath (Join-Path $docs $readmeName) -Value $text -Encoding UTF8
     }
 
     # Single-file publishing can omit the referenced console application's
@@ -52,16 +86,28 @@ try {
         Join-Path $_ "microsoft.netcore.app.runtime.win-x64\$runtimeVersion"
     } | Where-Object { Test-Path -LiteralPath "$_\LICENSE.TXT" } | Select-Object -First 1
     if (!$coreLicense) { throw 'Could not locate licensing files for the bundled .NET runtime' }
-    Copy-Item -LiteralPath "$coreLicense\LICENSE.TXT" -Destination "$bundle\licenses\dotnet-runtime-LICENSE.txt"
-    Copy-Item -LiteralPath "$coreLicense\THIRD-PARTY-NOTICES.TXT" -Destination "$bundle\licenses\dotnet-runtime-NOTICES.txt"
+    Copy-Item -LiteralPath "$coreLicense\LICENSE.TXT" -Destination "$docs\licenses\dotnet-runtime-LICENSE.txt"
+    Copy-Item -LiteralPath "$coreLicense\THIRD-PARTY-NOTICES.TXT" -Destination "$docs\licenses\dotnet-runtime-NOTICES.txt"
     foreach ($component in 'winforms', 'wpf') {
         $source = "https://raw.githubusercontent.com/dotnet/$component/v$runtimeVersion"
-        Invoke-WebRequest "$source/LICENSE.TXT" -UseBasicParsing -OutFile "$bundle\licenses\dotnet-$component-LICENSE.txt"
-        Invoke-WebRequest "$source/THIRD-PARTY-NOTICES.TXT" -UseBasicParsing -OutFile "$bundle\licenses\dotnet-$component-NOTICES.txt"
+        Invoke-WebRequest "$source/LICENSE.TXT" -UseBasicParsing -OutFile "$docs\licenses\dotnet-$component-LICENSE.txt"
+        Invoke-WebRequest "$source/THIRD-PARTY-NOTICES.TXT" -UseBasicParsing -OutFile "$docs\licenses\dotnet-$component-NOTICES.txt"
     }
 
     $archive = Join-Path $stage "$name.zip"
     Compress-Archive -Path "$bundle\*" -DestinationPath $archive
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [IO.Compression.ZipFile]::OpenRead($archive)
+    try {
+        $entries = @($zip.Entries | ForEach-Object { $_.FullName.Replace('\', '/') })
+        $files = @($entries | Where-Object { $_ -notmatch '/' })
+        if ($files.Count -ne 1 -or $files[0] -ne $launcher) { throw 'Expected exactly one launcher in the ZIP root' }
+        foreach ($file in 'Data/plugin/bin/GTA6Wheel.asi', 'Data/plugin/install.ps1', 'Data/Start-EyeTrack.cmd',
+            'Data/tracking/tracker.py', 'Data/tracking/setup_ui.py', 'Data/tracking/requirements.txt',
+            'Data/tracking/options.json', 'Data/tracking/english.json', 'Docs/README.md', 'Docs/README.ru.md', 'Docs/LICENSE') {
+            if ($file -notin $entries) { throw "Missing portable file: $file" }
+        }
+    } finally { $zip.Dispose() }
     $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
     Set-Content -LiteralPath "$stage\$name.zip.sha256" -Encoding ASCII -Value "$hash  $name.zip"
     Move-Item -LiteralPath $archive, "$stage\$name.zip.sha256" -Destination $artifacts -Force

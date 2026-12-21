@@ -50,6 +50,12 @@ internal sealed partial class MainForm
         }
         var stockHelp = TextLabel(Localize("Камера Vodka использует посадку игры. Угол обзора меняется в игре через F10 → Picture → First-person FOV."));
         stockHelp.MaximumSize = new Size(550, 0);
+        void FitSummary()
+        {
+            string caption = ClientSize.Width < LogicalToDeviceUnits(950) ? "FOV" : summary.Text;
+            fovSummary.Text = caption + "   ›";
+        }
+        ClientSizeChanged += (_, _) => FitSummary();
         void Summary()
         {
             stockHelp.Visible = !lens.Enabled;
@@ -57,7 +63,7 @@ internal sealed partial class MainForm
             summary.Text = lens.Enabled
             ? LocalizeFormat($"{lens.Base}° → {lens.Peak}°  ·  {lens.StartKmh}–{lens.EndKmh} км/ч")
             : Localize("Обзор Vodka");
-            fovSummary.Text = summary.Text + "   ›";
+            FitSummary();
             fovSummary.AccessibleDescription = summary.Text;
         }
         bool Save(FovProfile next)

@@ -4,12 +4,28 @@ using System.Text;
 
 namespace GTA6Wheel.Launcher;
 
+// The portable exe lives above Data. Source builds keep plugin beside the exe
+// and use the repository's tracking scripts.
+internal static class LauncherFiles
+{
+    private static readonly string Data = Path.Combine(AppContext.BaseDirectory, "Data");
+    internal static readonly string Root = Directory.Exists(Data) ? Data : AppContext.BaseDirectory;
+
+    // Fall back to the source tree only for a development build.
+    internal static string TrackingRoot
+    {
+        get
+        {
+            if (Root == Data || File.Exists(Path.Combine(Root, "Start-EyeTrack.cmd"))) return Root;
+            string source = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../.."));
+            return File.Exists(Path.Combine(source, "launcher", "GTA6Wheel.Launcher.csproj")) ? source : Root;
+        }
+    }
+}
+
 internal sealed class Webcam : ILookSource
 {
-    // The portable archive keeps the optional tracking files next to the launcher.
-    private static readonly string Root = File.Exists(Path.Combine(AppContext.BaseDirectory, "Start-EyeTrack.cmd"))
-        ? AppContext.BaseDirectory
-        : Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../.."));
+    private static readonly string Root = LauncherFiles.TrackingRoot;
     private static readonly string Python = Path.Combine(Root, ".tracking", "Scripts", "python.exe");
     private static readonly string Script = Path.Combine(Root, "tracking", "tracker.py");
     internal static bool Bundled => File.Exists(Script) && File.Exists(Path.Combine(Root, "Start-EyeTrack.cmd"))

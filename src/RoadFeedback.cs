@@ -4,17 +4,19 @@ namespace GTA6Wheel;
 // chassis motion when available. Neither input is a tire force sensor.
 internal sealed class RoadFeedback(long frequency)
 {
-    internal ChassisMotion Chassis { get; } = new();
+    internal ChassisMotion Chassis { get; } = new(frequency);
     internal RoadEffects Effects { get; } = new(frequency);
     internal EngineEffects Engine { get; } = new(frequency);
     internal RoadSettings Settings { get; set; } = new();
+    internal double Demand { get; private set; }
+    internal double DetailRaw { get; private set; }
     private long stamp;
     private double speed, acceleration;
 
     internal void Reset()
     {
         stamp = 0;
-        speed = acceleration = 0;
+        speed = acceleration = Demand = DetailRaw = 0;
         Chassis.Reset();
         Effects.Reset();
         Engine.Reset();
@@ -25,12 +27,13 @@ internal sealed class RoadFeedback(long frequency)
         VehicleEngine engine = default, double gas = 0, double brake = 0)
     {
         long now = timestamp ?? frameStamp;
-        double travel = Math.Max(0, Math.Abs(steering) - .02) / .98;
+        double travel = SteeringCurve.Travel(steering, Settings.DeadZone);
         double v = Math.Clamp(mps, 0, 70);
         double v2 = v * v;
         // Approximate lateral acceleration in g, with a 2.7 m wheelbase,
         // 30 degree road wheel lock and steering response falling with speed.
         double demand = v2 * Math.Tan(travel * Math.PI / 6) / (9.81 * (2.7 + .006 * v2));
+        Demand = demand;
         // The game publishes fewer frames than the wheel. Differentiate once
         // per game frame and reject discontinuities (e.g. a teleport or crash).
         if (stamp != frameStamp)
@@ -38,8 +41,8 @@ internal sealed class RoadFeedback(long frequency)
             double dt = stamp == 0 ? 0 : (frameStamp - stamp) / (double)frequency;
             double a = dt > 0 ? (mps - speed) / dt : 0;
             Chassis.Observe(motion, mps, dt);
-            Chassis.ObserveUndersteer(steering, demand, dt, damage.Collision == 1);
-            Effects.Observe(motion, damage, mps, dt, now, Settings.Tuning);
+            Chassis.ObserveUndersteer(travel == 0 ? 0 : steering, demand, dt, damage.Collision == 1, frameStamp);
+            Effects.Observe(motion, damage, mps, dt, now, frameStamp, Settings.Tuning);
             bool underPower = gas > .15 && brake < .05 && mps > 3 && a is >= -2 and <= 18 &&
                 damage.Collision != 1 && (motion.Magic != VehicleMotion.Protocol || motion.AllWheels != 0);
             Engine.Observe(engine, underPower, dt, now);
@@ -82,10 +85,22 @@ internal sealed class RoadFeedback(long frequency)
             Settings.Slide / 100.0, Settings.Understeer / 100.0);
         center = (center + cap * Effects.Pull) * (Settings.Main / 100.0);
         damping *= Settings.Damping / 100.0;
-        int main = (int)Math.Round(Math.Clamp(center + damping, -cap, cap));
+        // Large bumps and kickback share the main envelope, slew and reversal guards.
         double vibration = Effects.Sample(now, Settings) + Engine.Sample(now, Settings);
+        double kickback = cap * Effects.Kickback(now, Settings);
+        double surfaceMain = cap * Effects.SurfaceMain;
+        int main = (int)Math.Round(Math.Clamp(center + damping + kickback + surfaceMain, -cap, cap));
+        DetailRaw = vibration;
         int detail = (int)Math.Round(cap * Math.Clamp(vibration, -.08, .08));
         int final = Math.Clamp(main + detail, -cap, cap);
-        return new(center, damping, final, final - main);
+        bool aligning = Chassis.Slide == 0 && Effects.Pull == 0 && Math.Abs(center) > Math.Abs(damping);
+        return new(center, damping, final, final - main)
+        {
+            RequestedDetail = detail,
+            Kickback = kickback,
+            SurfaceMain = surfaceMain,
+            GripScale = aligning ? Chassis.GripScale : 0,
+            LoadLoss = aligning ? Chassis.LoadLoss * Settings.Understeer / 100.0 : 0
+        };
     }
 }

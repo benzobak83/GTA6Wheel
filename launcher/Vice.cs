@@ -191,9 +191,8 @@ internal sealed class EffectSlider : Control
         }
     }
 
-    internal EffectSlider(string label, int initial, Color color, bool fine = false)
-        : this(label, initial, color, fine ? 1 : 0, fine ? ForceFeedback.Ceiling / 100 : 100,
-            fine ? 1 : 25, n => $"{n}%") { }
+    internal EffectSlider(string label, int initial, Color color)
+        : this(label, initial, color, 0, 100, 25, n => $"{n}%") { }
 
     internal EffectSlider(string label, int initial, Color color, int minimum, int maximum,
         int step, Func<int, string> format)

@@ -89,8 +89,13 @@ internal readonly record struct DriveTelemetry(
     }
 
     internal bool Valid(long now, long frequency, long bridge, uint profile, uint foreground) =>
+        Pid == foreground && ActiveDrive(now, frequency, bridge, profile);
+
+    // Only the input curve can use the trip marker alone. Force also needs
+    // the foreground process check above on every poll.
+    internal bool ActiveDrive(long now, long frequency, long bridge, uint profile) =>
         Sequence != 0 && (Sequence & 1) == 0 && Magic == Protocol && Version == 1 &&
-        Active == 1 && Reserved == 0 && Pid != 0 && Pid == foreground &&
+        Active == 1 && Reserved == 0 && Pid != 0 &&
         Game > 0 && Game <= Stamp && Trip >= Game && Trip <= now &&
         Bridge != 0 && Bridge == bridge && Profile == profile &&
         frequency > 0 && Frequency == frequency && Stamp <= now && now - Stamp <= frequency / 10 &&
